@@ -2,10 +2,15 @@
 //
 //============================
 
-#include <windows.h>
-#include <cstdio>
-#include"Graphics/D3D11Device.h"
-#include"Graphics/SwapChain.h"
+	
+#include	<windows.h>
+#include	<cstdio>
+#include	"Graphics/D3D11Device.h"
+#include	"Graphics/SwapChain.h"
+
+
+#define SCREEN_WIGHT = 1280;
+#define SCREEN_HIGHT = 720;
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {

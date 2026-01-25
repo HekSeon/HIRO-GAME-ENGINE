@@ -1,18 +1,15 @@
 #include "SwapChain.h"
 
-using namespace Microsoft::WRL;
+
 
 bool SwapChain::Initialize(HWND hwnd, ID3D11Device* device)
 {
-	ComPtr<IDXGIDevice> dxgiDevice;
 	HRESULT hr = device->QueryInterface(__uuidof(IDXGIDevice), &dxgiDevice);
 	if (FAILED(hr))	return false;
 
-	ComPtr<IDXGIAdapter> adapter;
 	hr = dxgiDevice->GetAdapter(&adapter);
 	if (FAILED(hr)) return false;
 
-	ComPtr<IDXGIFactory> factory;
 	hr = adapter->GetParent(__uuidof(IDXGIFactory), &factory);
 	if (FAILED(hr)) return false;
 

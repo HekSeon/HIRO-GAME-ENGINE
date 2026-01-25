@@ -1,1 +1,5 @@
-﻿  DX11Engine.vcxproj -> D:\Github\HIRO\Engine\build\Debug\DX11Engine.exe
+﻿  D3D11Device.cpp
+  SwapChain.cpp
+  main.cpp
+  Generating Code...
+  DX11Engine.vcxproj -> D:\Github\HIRO\Engine\build\Debug\DX11Engine.exe

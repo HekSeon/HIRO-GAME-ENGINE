@@ -423,6 +423,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClCompile Include="D:\Github\HIRO\Engine\src\Renderer\Renderer.cpp" />
     <ClInclude Include="D:\Github\HIRO\Engine\src\Renderer\Renderer.h" />
     <ClCompile Include="D:\Github\HIRO\Engine\src\main.cpp" />
+    <ClInclude Include="main.h" />
   </ItemGroup>
   <ItemGroup />
   <ItemGroup>
