@@ -4,4 +4,7 @@
 #include <Windows.h>
 #include <cstdio>
 #include "Graphics/D3D11Device.h"
-#include "Graphics/SwapChain.h"
+#include "Graphics/Swapchain/SwapChain.h"
+
+#define SCREEN_WIDTH 1280
+#define SCREEN_HEIGHT 720

@@ -6,11 +6,10 @@
 #include	<windows.h>
 #include	<cstdio>
 #include	"Graphics/D3D11Device.h"
-#include	"Graphics/SwapChain.h"
+#include	"Graphics/Swapchain/SwapChain.h"
 
 
-#define SCREEN_WIGHT = 1280;
-#define SCREEN_HIGHT = 720;
+#define ENGINE_NAME L"HIRO ENGINE"
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -31,9 +30,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR, int nCmd
 	freopen_s(&fp, "CONOUT$", "w", stdout);
 	freopen_s(&fp, "CONOUT$", "w", stderr);
 
-	printf("DX11 Engine booting\n");
+	printf("HIRO Engine booting\n");
 
-	const wchar_t* CLASS_NAME = L"DX11Window";
+	const wchar_t* CLASS_NAME = L"HIRO ENGINE";
 
 	WNDCLASSEXW  wc{};
 	wc.cbSize = sizeof(WNDCLASSEXW);
@@ -46,11 +45,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR, int nCmd
 	HWND hwnd = CreateWindowExW(
 		0,
 		CLASS_NAME,
-		L"DirectX 11 Window",
+		ENGINE_NAME,
 		WS_OVERLAPPEDWINDOW,
 		CW_USEDEFAULT, CW_USEDEFAULT,
-		1280,
-		720,
+		SCREEN_WIDTH,
+		SCREEN_HEIGHT,
 		nullptr,
 		nullptr,
 		hInstance,
