@@ -1,3 +1,50 @@
-Engine/build/Debug/
-Engine/build/x64/
+# ===== Build output (CMake) =====
+build/
+out/
+cmake-build-*/
+
+# ===== CMake cache / internals =====
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+
+# ===== Visual Studio =====
 .vs/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.VC.db
+*.VC.opendb
+*.ipch
+
+# ===== MSVC / Windows build artifacts =====
+Debug/
+Release/
+x64/
+x86/
+*.obj
+*.pch
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.lib
+*.exp
+*.log
+*.tlog
+
+# ===== Ninja / NMake =====
+.ninja_deps
+.ninja_log
+
+# ===== OS / editor junk =====
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp
+
+# ===== Optional: user-local config =====
+.env
