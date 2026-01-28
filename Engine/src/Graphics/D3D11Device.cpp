@@ -12,9 +12,9 @@ bool D3D11Device::Initialize()
 	D3D_FEATURE_LEVEL featureLevel;
 
 	HRESULT hr = D3D11CreateDevice(
-		nullptr,
+		NULL,
 		D3D_DRIVER_TYPE_HARDWARE,
-		nullptr,
+		NULL,
 		createDeviceFlags,
 		featureLevels,
 		1,

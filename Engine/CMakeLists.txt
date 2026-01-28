@@ -1,72 +1,78 @@
-cmake_minimum_required(VERSION 3.26)
+cmake_minimum_required(VERSION 3.20)
 
 project(DX11Engine LANGUAGES CXX)
 
-# =========================
+# ===============================
 # C++ ayarları
-# =========================
+# ===============================
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# =========================
-# Fail-fast: yanlış kökten açılma
-# =========================
-if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    message(FATAL_ERROR "src directory not found. Wrong CMake root.")
-endif()
+# ===============================
+# Kaynak dizinleri
+# ===============================
+set(ENGINE_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 
-# =========================
-# Kaynaklar
-# =========================
+# ===============================
+# C++ kaynakları
+# ===============================
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h
+    ${ENGINE_ROOT}/src/*.cpp
+    ${ENGINE_ROOT}/src/*.h
 )
 
-# =========================
-# Executable (WINDOWS => wWinMain)
-# =========================
-add_executable(DX11Engine WIN32 ${ENGINE_SOURCES})
+# ===============================
+# Shader dosyaları (derlenmez)
+# ===============================
+file(GLOB_RECURSE ENGINE_SHADERS CONFIGURE_DEPENDS
+    ${ENGINE_ROOT}/shaders/*.hlsl
+)
 
-# =========================
-# Include path
-# =========================
+# Shader'ları derleme dışı bırak
+set_source_files_properties(${ENGINE_SHADERS}
+    PROPERTIES
+        HEADER_FILE_ONLY TRUE
+)
+
+# ===============================
+# Executable
+# ===============================
+add_executable(DX11Engine WIN32
+    ${ENGINE_SOURCES}
+    ${ENGINE_SHADERS}
+)
+
+# ===============================
+# Include dizinleri
+# ===============================
 target_include_directories(DX11Engine PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${ENGINE_ROOT}/src
 )
 
-# =========================
-# Visual Studio: disk ağacıyla birebir
-# =========================
-source_group(
-    TREE   ${CMAKE_CURRENT_SOURCE_DIR}/src
-    PREFIX ""
-    FILES  ${ENGINE_SOURCES}
-)
-
-# =========================
-# Windows + Unicode (ZORUNLU)
-# =========================
-target_compile_definitions(DX11Engine PRIVATE
-    UNICODE
-    _UNICODE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-)
-
-# =========================
-# DX11 linkleri
-# =========================
+# ===============================
+# Windows / DirectX kütüphaneleri
+# ===============================
 target_link_libraries(DX11Engine PRIVATE
     d3d11
     dxgi
     d3dcompiler
 )
 
-# =========================
-# MSVC ayarları
-# =========================
-if (MSVC)
-    target_compile_options(DX11Engine PRIVATE /W4 /permissive-)
-endif()
+# ===============================
+# Visual Studio klasör düzeni
+# ===============================
+source_group(
+    TREE   ${ENGINE_ROOT}
+    PREFIX ""
+    FILES
+        ${ENGINE_SOURCES}
+        ${ENGINE_SHADERS}
+)
+
+# ===============================
+# Output dizinleri
+# ===============================
+set_target_properties(DX11Engine PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${ENGINE_ROOT}/bin
+)

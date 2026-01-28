@@ -7,6 +7,7 @@
 #include	<cstdio>
 #include	"Graphics/D3D11Device.h"
 #include	"Graphics/Swapchain/SwapChain.h"
+#include	"main.h"
 
 
 #define ENGINE_NAME L"HIRO ENGINE"
@@ -50,10 +51,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR, int nCmd
 		CW_USEDEFAULT, CW_USEDEFAULT,
 		SCREEN_WIDTH,
 		SCREEN_HEIGHT,
-		nullptr,
-		nullptr,
+		NULL,
+		NULL,
 		hInstance,
-		nullptr
+		NULL
 	);
 
 	D3D11Device device;
@@ -66,7 +67,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR, int nCmd
 	MSG msg{};
 	while (msg.message != WM_QUIT)
 	{
-		if (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+		if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
 		{
 			TranslateMessage(&msg);
 			DispatchMessage(&msg);
