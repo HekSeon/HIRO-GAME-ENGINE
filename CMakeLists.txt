@@ -18,15 +18,15 @@ set(ENGINE_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 # C++ kaynakları
 # ===============================
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
-    ${ENGINE_ROOT}/src/*.cpp
-    ${ENGINE_ROOT}/src/*.h
+    ${ENGINE_ROOT}/Engine/src/*.cpp
+    ${ENGINE_ROOT}/Engine/src/*.h
 )
 
 # ===============================
 # Shader dosyaları (derlenmez)
 # ===============================
 file(GLOB_RECURSE ENGINE_SHADERS CONFIGURE_DEPENDS
-    ${ENGINE_ROOT}/shaders/*.hlsl
+    ${ENGINE_ROOT}/Engine/shaders/*.hlsl
 )
 
 # Shader'ları derleme dışı bırak
@@ -47,7 +47,7 @@ add_executable(DX11Engine WIN32
 # Include dizinleri
 # ===============================
 target_include_directories(DX11Engine PRIVATE
-    ${ENGINE_ROOT}/src
+    ${ENGINE_ROOT}/Engine/src
 )
 
 # ===============================
