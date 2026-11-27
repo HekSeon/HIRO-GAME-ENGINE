@@ -85,6 +85,9 @@ private:
     void UpdateTransport() const;
     void CaptureLayout();
     void LayoutEditor();
+    enum class PanelDivider { None, Scene, Inspector, Assets };
+    PanelDivider DividerAt(POINT point) const;
+    bool HandlePanelResize(UINT message, LPARAM lParam);
 
     HWND m_window = nullptr;
     HACCEL m_shortcuts = nullptr;
@@ -103,6 +106,11 @@ private:
         RECT original;
     };
     std::vector<EditorControl> m_layout;
+    PanelDivider m_activeDivider = PanelDivider::None;
+    int m_sceneWidth{};
+    int m_inspectorWidth{};
+    int m_assetsWidth{};
+    int m_dividerGrabOffset = 0;
     HWND m_assets = nullptr;
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;

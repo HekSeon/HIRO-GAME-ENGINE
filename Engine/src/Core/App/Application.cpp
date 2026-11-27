@@ -34,6 +34,8 @@ constexpr int EditorHeight = ToolbarHeight + ViewportHeight + ConsoleHeight;
 constexpr int MinEditorWidth = 960;
 constexpr int MinEditorHeight = 630;
 constexpr int AssetsWidth = 420;
+constexpr int DividerWidth = 6;
+constexpr int MinViewportWidth = 384;
 constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
 constexpr COLORREF ConsoleBackground = RGB(23, 25, 29);
@@ -138,6 +140,9 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     const ProjectSettings& settings)
 {
     m_instance = instance;
+    m_sceneWidth = SceneWidth;
+    m_inspectorWidth = InspectorWidth;
+    m_assetsWidth = AssetsWidth;
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
@@ -323,6 +328,9 @@ void Application::LayoutEditor()
     const int clientWidth = client.right;
     const int horizontal = clientWidth - EditorWidth;
     const int vertical = client.bottom - EditorHeight;
+    const int sceneWidth = (std::min)(m_sceneWidth, clientWidth - m_inspectorWidth - MinViewportWidth);
+    const int inspectorLeft = clientWidth - m_inspectorWidth;
+    const int assetsDelta = m_assetsWidth - AssetsWidth;
     for (const auto& control : m_layout)
     {
         const HWND child = control.window;
@@ -330,12 +338,26 @@ void Application::LayoutEditor()
         int x = original.left;
         int y = original.top;
         int width = original.right - original.left;
-        if (x >= SceneWidth + ViewportWidth)
-            x += horizontal;
         if (y >= ToolbarHeight + ViewportHeight)
+        {
             y += vertical;
-        if (child == m_console)
-            width += horizontal;
+            if (child == m_assets || child == m_assetLocation)
+                width += assetsDelta;
+            else
+                x += assetsDelta;
+            if (child == m_console)
+                width += horizontal - assetsDelta;
+        }
+        else if (y >= ToolbarHeight)
+        {
+            if (x >= SceneWidth + ViewportWidth)
+            {
+                x += inspectorLeft - SceneWidth - ViewportWidth;
+                width += m_inspectorWidth - InspectorWidth;
+            }
+            else if (x < SceneWidth)
+                width += sceneWidth - SceneWidth;
+        }
         SetWindowPos(child, nullptr, x, y, width, original.bottom - original.top, SWP_NOZORDER | SWP_NOACTIVATE);
     }
     const int transportLeft = (clientWidth - TransportWidth) / 2;
@@ -349,8 +371,86 @@ void Application::LayoutEditor()
     const int statusLeft = (std::max)(clientWidth - 335, x + 6);
     SetWindowPos(m_previewStatus, nullptr, statusLeft, 12, (std::max)(0, clientWidth - 15 - statusLeft),
         22, SWP_NOZORDER | SWP_NOACTIVATE);
-    SetWindowPos(m_viewport, nullptr, SceneWidth, ToolbarHeight, ViewportWidth + horizontal,
+    SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight, inspectorLeft - sceneWidth,
         ViewportHeight + vertical, SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(m_window, nullptr, TRUE);
+}
+
+Application::PanelDivider Application::DividerAt(POINT point) const
+{
+    RECT client{};
+    GetClientRect(m_window, &client);
+    const int width = client.right;
+    const int bottom = client.bottom - ConsoleHeight;
+    const int scene = (std::min)(m_sceneWidth, width - m_inspectorWidth - MinViewportWidth);
+    const int inspector = width - m_inspectorWidth;
+    if (point.y >= bottom && std::abs(point.x - m_assetsWidth) <= DividerWidth / 2)
+        return PanelDivider::Assets;
+    if (point.y >= ToolbarHeight && point.y < bottom)
+    {
+        if (point.x >= scene - DividerWidth && point.x < scene)
+            return PanelDivider::Scene;
+        if (point.x >= inspector && point.x < inspector + DividerWidth)
+            return PanelDivider::Inspector;
+    }
+    return PanelDivider::None;
+}
+
+bool Application::HandlePanelResize(UINT message, LPARAM lParam)
+{
+    if (message == WM_CAPTURECHANGED)
+    {
+        m_activeDivider = PanelDivider::None;
+        return false;
+    }
+    POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    if (message == WM_SETCURSOR)
+    {
+        GetCursorPos(&point);
+        ScreenToClient(m_window, &point);
+        if (m_activeDivider == PanelDivider::None && DividerAt(point) == PanelDivider::None)
+            return false;
+        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+        return true;
+    }
+
+    RECT client{};
+    GetClientRect(m_window, &client);
+    const int width = client.right;
+    if (message == WM_LBUTTONDOWN)
+    {
+        m_activeDivider = DividerAt(point);
+        if (m_activeDivider == PanelDivider::None)
+            return false;
+        const int scene = (std::min)(m_sceneWidth, width - m_inspectorWidth - MinViewportWidth);
+        const int divider = m_activeDivider == PanelDivider::Scene ? scene :
+            m_activeDivider == PanelDivider::Inspector ? width - m_inspectorWidth : m_assetsWidth;
+        m_dividerGrabOffset = point.x - divider;
+        SetCapture(m_window);
+        return true;
+    }
+    if (m_activeDivider == PanelDivider::None || GetCapture() != m_window)
+        return false;
+
+    const int divider = point.x - m_dividerGrabOffset;
+    switch (m_activeDivider)
+    {
+    case PanelDivider::Scene:
+        m_sceneWidth = std::clamp(divider, 120, (std::min)(320, width - m_inspectorWidth - MinViewportWidth));
+        break;
+    case PanelDivider::Inspector:
+        m_inspectorWidth = std::clamp(width - divider, 180, (std::min)(380, width - m_sceneWidth - MinViewportWidth));
+        break;
+    case PanelDivider::Assets:
+        m_assetsWidth = std::clamp(divider, 360, (std::min)(700, width - 350));
+        break;
+    default:
+        break;
+    }
+    LayoutEditor();
+    if (message == WM_LBUTTONUP)
+        ReleaseCapture();
+    return true;
 }
 
 void Application::UpdateProjectControls()
@@ -1759,6 +1859,12 @@ void Application::UpdateTransport() const
 
 LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (app && (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_MOUSEMOVE ||
+        message == WM_CAPTURECHANGED || (message == WM_SETCURSOR && reinterpret_cast<HWND>(wParam) == window)) &&
+        app->HandlePanelResize(message, lParam))
+        return message == WM_SETCURSOR ? TRUE : 0;
+
     if (message == WM_GETMINMAXINFO)
     {
         RECT minimum{0, 0, MinEditorWidth, MinEditorHeight};
@@ -1770,7 +1876,6 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     }
     if (message == WM_SIZE && wParam != SIZE_MINIMIZED)
     {
-        const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (app)
             app->LayoutEditor();
     }
@@ -1782,7 +1887,23 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         RECT bounds{};
         GetClientRect(window, &bounds);
         SetDCBrushColor(dc, HighContrastEnabled() ? GetSysColor(COLOR_BTNFACE) : EditorBackground);
-        FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+        FillRect(dc, &bounds, brush);
+        if (app && !app->m_layout.empty())
+        {
+            const int width = bounds.right;
+            const int bottom = bounds.bottom - ConsoleHeight;
+            const int scene = (std::min)(app->m_sceneWidth, width - app->m_inspectorWidth - MinViewportWidth);
+            const int inspector = width - app->m_inspectorWidth;
+            const RECT guides[]{
+                {scene - 3, ToolbarHeight, scene - 2, bottom},
+                {inspector + 2, ToolbarHeight, inspector + 3, bottom},
+                {app->m_assetsWidth, bottom, app->m_assetsWidth + 1, bounds.bottom}
+            };
+            SetDCBrushColor(dc, HighContrastEnabled() ? GetSysColor(COLOR_BTNTEXT) : RGB(81, 78, 74));
+            for (const auto& guide : guides)
+                FillRect(dc, &guide, brush);
+        }
         return TRUE;
     }
     if (message == WM_DRAWITEM)
@@ -1823,7 +1944,6 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     }
     if (message == WM_COMMAND || message == WM_HSCROLL)
     {
-        const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (app)
         {
             if (message == WM_COMMAND)
