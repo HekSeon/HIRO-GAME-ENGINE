@@ -1056,14 +1056,17 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
             return 0;
         RECT bounds{};
         GetClientRect(window, &bounds);
-        if (bounds.right <= 0 || bounds.bottom <= 0)
+        const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
+        if (!PtInRect(&scene, cursor))
             return 0;
         const auto hit = [&](const MeshSettings& mesh)
         {
             // Invert the render transform before testing the source vertices.
             const float scale = mesh.scale / 100.0f;
-            const float u = (2.0f * cursor.x / bounds.right - 1.0f - mesh.position[0] / 100.0f) / scale;
-            const float v = (1.0f - 2.0f * cursor.y / bounds.bottom - mesh.position[1] / 100.0f) / scale;
+            const float u = (2.0f * (cursor.x - scene.left) / (scene.right - scene.left) -
+                1.0f - mesh.position[0] / 100.0f) / scale;
+            const float v = (1.0f - 2.0f * (cursor.y - scene.top) / (scene.bottom - scene.top) -
+                mesh.position[1] / 100.0f) / scale;
             const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
             const float x = std::cos(angle) * u + std::sin(angle) * v;
             const float y = -std::sin(angle) * u + std::cos(angle) * v;
@@ -1114,13 +1117,16 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     {
         RECT bounds{};
         GetClientRect(window, &bounds);
-        if (bounds.right <= 0 || bounds.bottom <= 0)
+        const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
+        const LONG width = scene.right - scene.left;
+        const LONG height = scene.bottom - scene.top;
+        if (width <= 0 || height <= 0)
         {
             ReleaseCapture();
             return 0;
         }
-        const int dx = static_cast<int>(std::lround(200.0 * (cursor.x - app.m_dragStart.x) / bounds.right));
-        const int dy = static_cast<int>(std::lround(200.0 * (app.m_dragStart.y - cursor.y) / bounds.bottom));
+        const int dx = static_cast<int>(std::lround(200.0 * (cursor.x - app.m_dragStart.x) / width));
+        const int dy = static_cast<int>(std::lround(200.0 * (app.m_dragStart.y - cursor.y) / height));
         const std::array position{
             std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
             std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};

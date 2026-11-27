@@ -75,7 +75,9 @@ bool OpenGLRenderer::Render(const SceneFrame& frame)
         return false;
     }
 
-    glViewport(0, 0, static_cast<GLsizei>(m_width), static_cast<GLsizei>(m_height));
+    const auto scene = FitSceneViewport(m_width, m_height);
+    glViewport(scene.left, static_cast<GLsizei>(m_height) - scene.bottom,
+        scene.right - scene.left, scene.bottom - scene.top);
     glClearColor(frame.background[0], frame.background[1], frame.background[2], frame.background[3]);
     glClear(GL_COLOR_BUFFER_BIT);
 

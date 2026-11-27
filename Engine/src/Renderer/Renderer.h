@@ -25,6 +25,18 @@ struct SceneFrame
 };
 enum class GraphicsApi { Direct3D11, Direct3D12, OpenGL, Vulkan };
 
+// Coordinates use a top-left origin on every backend and in editor hit testing.
+inline RECT FitSceneViewport(LONG width, LONG height)
+{
+    if (width <= 0 || height <= 0)
+        return {};
+    const LONG fittedWidth = width * 9 > height * 16 ? height * 16 / 9 : width;
+    const LONG fittedHeight = width * 9 < height * 16 ? width * 9 / 16 : height;
+    const LONG left = (width - fittedWidth) / 2;
+    const LONG top = (height - fittedHeight) / 2;
+    return {left, top, left + fittedWidth, top + fittedHeight};
+}
+
 class RenderBackend
 {
 public:

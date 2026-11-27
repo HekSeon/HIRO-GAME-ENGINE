@@ -32,6 +32,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
     Microsoft::WRL::ComPtr<ID3D11InputLayout> m_layout;
     D3D11_VIEWPORT m_viewport{};
+    UINT m_width = 0;
+    UINT m_height = 0;
 };
 
 bool D3D11Renderer::CreateBackBufferView()
@@ -43,7 +45,11 @@ bool D3D11Renderer::CreateBackBufferView()
 
     D3D11_TEXTURE2D_DESC size{};
     backBuffer->GetDesc(&size);
-    m_viewport = {0, 0, static_cast<float>(size.Width), static_cast<float>(size.Height), 0, 1};
+    m_width = size.Width;
+    m_height = size.Height;
+    const auto scene = FitSceneViewport(m_width, m_height);
+    m_viewport = {static_cast<float>(scene.left), static_cast<float>(scene.top),
+        static_cast<float>(scene.right - scene.left), static_cast<float>(scene.bottom - scene.top), 0, 1};
 
     return CheckHResult("ID3D11Device::CreateRenderTargetView",
         m_device.GetDevice()->CreateRenderTargetView(backBuffer.Get(), nullptr, &m_backBufferView));
@@ -51,7 +57,7 @@ bool D3D11Renderer::CreateBackBufferView()
 
 bool D3D11Renderer::Resize(UINT width, UINT height)
 {
-    if (width == 0 || height == 0 || (m_viewport.Width == width && m_viewport.Height == height))
+    if (width == 0 || height == 0 || (m_width == width && m_height == height))
         return true;
 
     // DXGI requires the view to be unbound and released before resizing the buffers.

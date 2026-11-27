@@ -462,7 +462,9 @@ bool VulkanRenderer::Render(const SceneFrame& frame)
     pass.pClearValues = &clear;
     vkCmdBeginRenderPass(m_commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(m_commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
-    const VkViewport viewport{0, 0, static_cast<float>(m_extent.width), static_cast<float>(m_extent.height), 0, 1};
+    const auto scene = FitSceneViewport(m_extent.width, m_extent.height);
+    const VkViewport viewport{static_cast<float>(scene.left), static_cast<float>(scene.top),
+        static_cast<float>(scene.right - scene.left), static_cast<float>(scene.bottom - scene.top), 0, 1};
     vkCmdSetViewport(m_commands, 0, 1, &viewport);
     vkCmdSetScissor(m_commands, 0, 1, &scissor);
     constexpr VkDeviceSize vertexOffset = 0;

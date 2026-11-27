@@ -84,14 +84,17 @@ bool D3D12Renderer::CreateBackBufferViews()
         target.ptr += m_descriptorSize;
     }
     const auto size = m_buffers[0]->GetDesc();
-    m_viewport = {0, 0, static_cast<float>(size.Width), static_cast<float>(size.Height), 0, 1};
     m_scissor = {0, 0, static_cast<LONG>(size.Width), static_cast<LONG>(size.Height)};
+    const auto scene = FitSceneViewport(m_scissor.right, m_scissor.bottom);
+    m_viewport = {static_cast<float>(scene.left), static_cast<float>(scene.top),
+        static_cast<float>(scene.right - scene.left), static_cast<float>(scene.bottom - scene.top), 0, 1};
     return true;
 }
 
 bool D3D12Renderer::Resize(UINT width, UINT height)
 {
-    if (width == 0 || height == 0 || (m_viewport.Width == width && m_viewport.Height == height))
+    if (width == 0 || height == 0 ||
+        (static_cast<UINT>(m_scissor.right) == width && static_cast<UINT>(m_scissor.bottom) == height))
         return true;
 
     // Render waits for the GPU before returning, so the old buffers are no longer in use.
