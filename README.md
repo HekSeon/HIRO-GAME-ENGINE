@@ -32,6 +32,10 @@ Use the arrow keys to steer the triangle around the wall and reach the square on
 
 Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass it to `HIROEngine.exe --project`. Use **A/D** or **Left/Right** to move, **Space**, **W** or **Up** to jump, and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
 
+Select **Player** in Scene while stopped, then choose **Script: Player.cs** or **Script: Native Player** in Inspector. Save the project to keep the assignment. The bundled C# script is compiled into the gameplay assembly when Hiro builds. A build with C# disabled uses the native controller.
+
+Reaching the goal calls `Goal.cs` with the C# player selected or `Goal.cpp` with the native player selected. Hiro detects the overlap and stops gameplay after the first contact.
+
 Hold **Shift** while dragging a mesh in the stopped editor viewport to move it along one axis.
 
 To set the 2D camera, add `camera=x,y,zoom` to a `.hiro` project. The center coordinates range from −100 to 100 in scene units, and zoom ranges from 50% to 200%. For example, `camera=25,0,150` centers the view to the right at 150% zoom. Existing projects default to `camera=0,0,100`.

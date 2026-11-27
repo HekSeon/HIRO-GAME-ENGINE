@@ -118,6 +118,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         }
         else if (field == "movement=platformer")
             loaded.platformer = true;
+        else if (field == "player_script=Assets/Player.cs")
+            loaded.managedPlayer = true;
         else if (!hasScale && field.starts_with(scaleKey))
         {
             std::array<int, 1> scale{};
@@ -280,6 +282,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << ',' << settings.camera.zoomPercent << '\n';
     if (settings.platformer)
         file << "movement=platformer\n";
+    if (settings.managedPlayer)
+        file << "player_script=Assets/Player.cs\n";
     // The first comma separates the mesh index from the UTF-8 name.
     const auto writeName = [&](size_t index, const std::wstring& name)
     {

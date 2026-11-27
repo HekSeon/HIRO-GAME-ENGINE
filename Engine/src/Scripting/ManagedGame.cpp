@@ -133,6 +133,26 @@ bool ManagedGame::Initialize()
         return false;
     }
     m_updateCamera = reinterpret_cast<CameraFunction>(cameraAddress);
+    void* playerAddress = nullptr;
+    status = loadAssembly(assembly.c_str(), L"Hiro.SamplePlatformer.Player, Hiro.Game", L"UpdateFromNative",
+        UNMANAGEDCALLERSONLY_METHOD, nullptr, &playerAddress);
+    if (status != 0 || !playerAddress)
+    {
+        Hiro::LogError(std::format("Could not bind the C# player controller (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
+        return false;
+    }
+    m_updatePlayer = reinterpret_cast<PlayerFunction>(playerAddress);
+    void* goalAddress = nullptr;
+    status = loadAssembly(assembly.c_str(), L"Hiro.SamplePlatformer.Goal, Hiro.Game", L"OnReachedFromNative",
+        UNMANAGEDCALLERSONLY_METHOD, nullptr, &goalAddress);
+    if (status != 0 || !goalAddress)
+    {
+        Hiro::LogError(std::format("Could not bind the C# goal handler (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
+        return false;
+    }
+    m_onGoalReached = reinterpret_cast<GoalFunction>(goalAddress);
     return true;
 }
 

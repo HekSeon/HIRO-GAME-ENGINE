@@ -35,8 +35,11 @@ file(READ "${BASIC_PS}" HIRO_BASIC_PS)
 configure_file(cmake/BasicShaderSource.h.in generated/BasicShaderSource.h @ONLY)
 
 add_executable(${PROJECT_NAME} WIN32 ${SOURCES} ${HEADERS} ${SHADERS})
-target_sources(${PROJECT_NAME} PRIVATE SamplePlatformer/Assets/PlayerController.h)
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES SamplePlatformer/Assets/PlayerController.h)
+set(sample_gameplay
+    SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cpp
+    SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cpp)
+target_sources(${PROJECT_NAME} PRIVATE ${sample_gameplay})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${sample_gameplay})
 add_library(HiroGameplay INTERFACE)
 target_include_directories(HiroGameplay INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Engine/include")
 target_link_libraries(${PROJECT_NAME} PRIVATE HiroGameplay)

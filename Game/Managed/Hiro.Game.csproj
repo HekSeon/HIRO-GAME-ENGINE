@@ -4,4 +4,8 @@
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../SamplePlatformer/Assets/Player.cs" Link="SamplePlatformer/Player.cs" />
+    <Compile Include="../../SamplePlatformer/Assets/Goal.cs" Link="SamplePlatformer/Goal.cs" />
+  </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 hiro=1
 renderer=dx12
 movement=platformer
+player_script=Assets/Player.cs
 background_tint=45,70,100
 mesh_position=-46,-21
 mesh_scale=25

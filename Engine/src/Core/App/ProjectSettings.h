@@ -46,6 +46,7 @@ struct ProjectSettings
     int playerSpeedPercent = 100;
     Camera2D camera;
     bool platformer = false;
+    bool managedPlayer = false;
     bool operator==(const ProjectSettings&) const = default;
 };
 

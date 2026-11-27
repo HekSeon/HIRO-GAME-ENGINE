@@ -54,7 +54,7 @@ enum Command : UINT
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
     SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
-    Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole
+    Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -146,6 +146,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
+    m_managedPlayer = settings.managedPlayer;
     m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     m_backgroundTint = settings.backgroundTint;
@@ -477,7 +478,7 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
         m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh ||
         m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent ||
-        m_savedSettings.camera != m_camera;
+        m_savedSettings.camera != m_camera || m_savedSettings.managedPlayer != m_managedPlayer;
 }
 
 void Application::UpdateProjectTitle()
@@ -494,7 +495,7 @@ bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
         m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
-        m_primaryMesh.name, m_playerSpeedPercent, m_camera, IsPlatformer()};
+        m_primaryMesh.name, m_playerSpeedPercent, m_camera, IsPlatformer(), m_managedPlayer};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -626,6 +627,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.goalMesh = m_goalMesh;
             settings.camera = m_camera;
             settings.platformer = IsPlatformer();
+            settings.managedPlayer = m_managedPlayer;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -644,6 +646,7 @@ void Application::ChooseProject(ProjectDialog action)
     const bool sameAssetRoot = path.parent_path() == m_projectPath.parent_path();
     m_projectPath = path;
     m_savedSettings = settings;
+    m_managedPlayer = settings.managedPlayer;
     m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     if (saveAs)
@@ -1057,14 +1060,21 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 400, InspectorWidth - 20, 28, ToggleObstacle);
     m_inspectorGoal = create(L"BUTTON", L"Set as Goal", BS_OWNERDRAW,
         inspectorLeft, panelTop + 435, InspectorWidth - 20, 28, ToggleGoal);
+    m_playerScript = create(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL,
+        inspectorLeft, panelTop + 435, InspectorWidth - 20, 95, PlayerScript);
     if (!sceneTitle || !m_sceneList || !m_nameField || !m_renameButton ||
         !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
-        !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal)
+        !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal || !m_playerScript)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
     }
     SendMessageW(m_nameField, EM_SETLIMITTEXT, MaxMeshNameLength, 0);
+    SendMessageW(m_playerScript, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Script: Native Player"));
+#ifdef HIRO_ENABLE_CSHARP
+    SendMessageW(m_playerScript, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Script: Player.cs"));
+#endif
+    SendMessageW(m_playerScript, CB_SETMINVISIBLE, 2, 0);
     RefreshSceneList();
 
     for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
@@ -1123,6 +1133,12 @@ void Application::ShowInspectorSelection()
     }
     ShowWindow(m_inspectorPlayer, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     const bool playerSelected = m_sceneSelection == m_playerMesh + 1;
+    if (playerSelected && IsPlatformer())
+        ShowWindow(m_inspectorGoal, SW_HIDE);
+    ShowWindow(m_playerScript, playerSelected && IsPlatformer() ? SW_SHOW : SW_HIDE);
+    SendMessageW(m_playerScript, CB_SETCURSEL,
+        m_managedPlayer && SendMessageW(m_playerScript, CB_GETCOUNT, 0, 0) > 1 ? 1 : 0, 0);
+    EnableWindow(m_playerScript, m_playback == Playback::Stopped);
     EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && !playerSelected && m_playback == Playback::Stopped);
     SetWindowTextW(m_inspectorPlayer, playerSelected ? L"Player Mesh" : L"Set as Player");
     EnableWindow(m_inspectorPlayer, !playerSelected && m_playback == Playback::Stopped);
@@ -1852,6 +1868,8 @@ void Application::UpdateTransport() const
     if (m_inspectorGoal)
         EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && m_sceneSelection != m_playerMesh + 1 &&
             m_playback == Playback::Stopped);
+    if (m_playerScript)
+        EnableWindow(m_playerScript, m_playback == Playback::Stopped);
     EnableWindow(m_play, m_playback != Playback::Playing);
     EnableWindow(m_pause, m_playback == Playback::Playing);
     EnableWindow(m_stop, m_playback != Playback::Stopped);
@@ -1952,6 +1970,14 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                 {
                     if (HIWORD(wParam) == LBN_DBLCLK)
                         app->OpenSelectedAssetFolder();
+                }
+                else if (LOWORD(wParam) == PlayerScript)
+                {
+                    if (HIWORD(wParam) == CBN_SELCHANGE && app->m_playback == Playback::Stopped)
+                    {
+                        app->m_managedPlayer = SendMessageW(app->m_playerScript, CB_GETCURSEL, 0, 0) == 1;
+                        app->UpdateProjectControls();
+                    }
                 }
                 else if (LOWORD(wParam) == SceneList)
                 {

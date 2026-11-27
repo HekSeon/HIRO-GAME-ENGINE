@@ -2,11 +2,18 @@
 
 #include <Hiro/Camera2D.h>
 #include <cstdint>
+#include "Player.h"
 
 class ManagedGame
 {
 public:
     bool Initialize();
+    void OnGoalReached() const { m_onGoalReached(); }
+    Hiro::SamplePlatformer::PlayerStep UpdatePlayer(float horizontal, bool jump, float deltaSeconds,
+        float speedMultiplier, float verticalSpeed) const
+    {
+        return m_updatePlayer(horizontal, jump ? 1 : 0, deltaSeconds, speedMultiplier, verticalSpeed);
+    }
     void UpdateCamera(Hiro::Camera2D& camera, float elapsedSeconds) const;
     float Update(float elapsedSeconds) const { return m_update(elapsedSeconds); }
     float MoveVertical(float current, float direction, float deltaSeconds) const
@@ -28,4 +35,8 @@ private:
     };
     using CameraFunction = CameraData(__cdecl*)(CameraData, float);
     CameraFunction m_updateCamera = nullptr;
+    using PlayerFunction = Hiro::SamplePlatformer::PlayerStep(__cdecl*)(float, std::int32_t, float, float, float);
+    PlayerFunction m_updatePlayer = nullptr;
+    using GoalFunction = void(__cdecl*)();
+    GoalFunction m_onGoalReached = nullptr;
 };

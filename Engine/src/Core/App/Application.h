@@ -24,6 +24,7 @@ public:
         const Camera2D* camera = nullptr);
     const Camera2D& ProjectCamera() const { return m_camera; }
     bool IsPlatformer() const { return m_savedSettings.platformer; }
+    bool UsesManagedPlayer() const { return m_managedPlayer; }
     bool IsPreviewActive() const;
     bool IsPlaying() const;
     float PlayerSpeedMultiplier() const { return m_playerSpeedPercent / 100.0f; }
@@ -124,6 +125,7 @@ private:
     HWND m_inspectorPlayer = nullptr;
     HWND m_inspectorObstacle = nullptr;
     HWND m_inspectorGoal = nullptr;
+    HWND m_playerScript = nullptr;
     size_t m_sceneSelection = 0;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;
@@ -144,6 +146,7 @@ private:
     int m_goalMesh = -1;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
+    bool m_managedPlayer = false;
     Camera2D m_camera;
     int m_playerSpeedPercent = 100;
     HMENU m_zoomMenu = nullptr;
