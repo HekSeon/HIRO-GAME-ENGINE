@@ -1,4 +1,4 @@
-# Hiro v0.5.10
+# Hiro v0.6.0
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
@@ -36,7 +36,7 @@ Use the arrow keys to steer the triangle around the wall and reach the square on
 
 ## Play the sample platformer
 
-After editing gameplay code in the Hiro source workspace, press **Play**. Hiro shows compilation progress and loads the rebuilt C++ player and goal handlers and C# gameplay assembly in the current editor window. Unchanged source inputs reuse the last successful build. Compiler warnings and errors appear in the editor Console. The full output is recorded under `build/editor-preview` in `build.log`.
+After editing gameplay code in the Hiro source workspace, press **Play**. Hiro shows compilation progress, builds the gameplay modules and loads them in the current editor window. Unchanged gameplay inputs reuse the last successful build. Compiler warnings and errors appear in the editor Console. The full output is recorded under `build/editor-preview` in `build.log`. Changes to editor or renderer C++ source require a regular engine build.
 
 Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass it to `HIROEngine.exe --project`. Use **A/D** or **Left/Right** to move, **Space**, **W** or **Up** to jump, and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
 
