@@ -9,13 +9,14 @@
 
 namespace Hiro
 {
+class NativePlayerModule;
 class Application
 {
 public:
     ~Application();
 
     bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
-        const ProjectSettings& settings);
+        const ProjectSettings& settings, NativePlayerModule& nativePlayer);
     void Show(int showCommand) const;
     void StartReloadedPreview();
     bool TranslateShortcut(MSG& message);
@@ -111,6 +112,8 @@ private:
 
     HWND m_window = nullptr;
     bool m_skipPreviewBuild = false;
+    NativePlayerModule* m_nativePlayer = nullptr;
+    std::string m_loadedPreviewFingerprint;
     HACCEL m_shortcuts = nullptr;
     bool m_titleDirty = false;
     HWND m_viewport = nullptr;

@@ -4,6 +4,7 @@
 #include "ProjectExport.h"
 #include "Core/Windows/KeyboardInput.h"
 #include "Renderer/BasicShaders.h"
+#include "Scripting/NativePlayerModule.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -148,8 +149,9 @@ Application::~Application()
 }
 
 bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
-    const ProjectSettings& settings)
+    const ProjectSettings& settings, NativePlayerModule& nativePlayer)
 {
+    m_nativePlayer = &nativePlayer;
     m_instance = instance;
     m_sceneWidth = SceneWidth;
     m_inspectorWidth = InspectorWidth;
@@ -701,8 +703,29 @@ bool Application::PrepareEditorPlay()
     const auto stamp = output / L"source.sha256";
     const auto fingerprint = readFingerprint(stamp);
     const auto executable = CurrentExecutable();
-    if (executable && !fingerprint.empty() && fingerprint == readFingerprint(executable->parent_path() / L"source.sha256"))
+    if (fingerprint.empty() || !executable)
+        return false;
+    if (fingerprint == m_loadedPreviewFingerprint || fingerprint == readFingerprint(executable->parent_path() / L"source.sha256"))
         return true;
+
+    bool managedUnchanged = true;
+#ifdef HIRO_ENABLE_CSHARP
+    const auto managedStamp = L"Managed/source.sha256";
+    const auto loadedManaged = readFingerprint(executable->parent_path() / managedStamp);
+    managedUnchanged = !loadedManaged.empty() && loadedManaged == readFingerprint(output / L"bin" / managedStamp);
+#endif
+    if (managedUnchanged)
+    {
+        if (!m_nativePlayer->Reload(output / L"bin/HiroNativePlayer.dll"))
+        {
+            MessageBoxW(m_window, L"Could not load the rebuilt player module. See the console for details.",
+                L"Hiro", MB_OK | MB_ICONERROR);
+            return false;
+        }
+        m_loadedPreviewFingerprint = fingerprint;
+        LogInfo("C++ player code reloaded in the editor.");
+        return true;
+    }
 
     if (HasUnsavedChanges() &&
         (MessageBoxW(m_window, L"Save the project before reopening the editor with the updated code?",

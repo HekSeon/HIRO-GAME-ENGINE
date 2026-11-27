@@ -272,7 +272,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     if (options.editor)
     {
         Hiro::Application editor;
-        if (!editor.Initialize(instance, options.projectPath, options.project))
+        if (!editor.Initialize(instance, options.projectPath, options.project, nativePlayer))
             return 1;
 
         if (options.renderSmokeTest)

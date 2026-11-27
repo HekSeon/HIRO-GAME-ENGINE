@@ -42,6 +42,8 @@ add_custom_target(HiroManagedGame
         "${managed_output}/Hiro.Game.deps.json"
         "${managed_output}/Hiro.Game.runtimeconfig.json"
         "${managed_runtime}"
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DSTAMP=${managed_runtime}/source.sha256" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/StampManagedSource.cmake"
     VERBATIM
 )
 add_dependencies(${PROJECT_NAME} HiroManagedGame)
@@ -51,5 +53,6 @@ install(FILES
     "${managed_output}/Hiro.Game.dll"
     "${managed_output}/Hiro.Game.deps.json"
     "${managed_output}/Hiro.Game.runtimeconfig.json"
+    "${managed_runtime}/source.sha256"
     DESTINATION Managed
 )

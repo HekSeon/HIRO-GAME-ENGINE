@@ -7,6 +7,9 @@ NativePlayerModule::~NativePlayerModule()
 {
     if (m_module)
         FreeLibrary(m_module);
+    std::error_code error;
+    if (!m_snapshot.empty())
+        std::filesystem::remove(m_snapshot, error);
 }
 
 bool NativePlayerModule::Load(const std::filesystem::path& library)
@@ -31,6 +34,28 @@ bool NativePlayerModule::Load(const std::filesystem::path& library)
         FreeLibrary(m_module);
     m_module = module;
     m_update = update;
+    return true;
+}
+
+bool NativePlayerModule::Reload(const std::filesystem::path& library)
+{
+    // Load a private copy so the next build can replace the DLL on disk.
+    const auto snapshot = library.parent_path() /
+        std::format(L"HiroNativePlayer-{}-{}.dll", GetCurrentProcessId(), GetTickCount64());
+    std::error_code error;
+    if (!std::filesystem::copy_file(library, snapshot, error))
+    {
+        LogError("Could not copy the rebuilt native player module.");
+        return false;
+    }
+    if (!Load(snapshot))
+    {
+        std::filesystem::remove(snapshot, error);
+        return false;
+    }
+    if (!m_snapshot.empty())
+        std::filesystem::remove(m_snapshot, error);
+    m_snapshot = snapshot;
     return true;
 }
 
