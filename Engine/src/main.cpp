@@ -9,6 +9,7 @@
 
 #include "BackgroundScript.h"
 #include "Core/App/Application.h"
+#include "Core/App/SceneCollision.h"
 #include "Core/Windows/KeyboardInput.h"
 #include "Core/Log.h"
 #include "Renderer/Renderer.h"
@@ -152,7 +153,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     };
     std::array<float, 2> offset{};
     float previousElapsed = 0.0f;
-    const auto updateMovement = [&](float elapsed, bool focused)
+    const auto updateMovement = [&](float elapsed, bool focused, const auto& resolve)
     {
         if (elapsed == 0.0f || elapsed < previousElapsed)
             offset = {};
@@ -161,7 +162,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         if (focused && delta > 0.0f)
         {
             const auto [horizontal, vertical] = Hiro::GameplayKeyboard.Direction();
-            offset = advanceMovement(offset, horizontal, vertical, delta);
+            offset = resolve(offset, advanceMovement(offset, horizontal, vertical, delta));
         }
         return offset;
     };
@@ -199,7 +200,9 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             [&]
             {
                 const float elapsed = editor.ElapsedSeconds();
-                return editor.Render(updateBackground(elapsed), updateMovement(elapsed, editor.IsPlaying()));
+                const auto movement = updateMovement(elapsed, editor.IsPlaying(),
+                    [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); });
+                return editor.Render(updateBackground(elapsed), movement);
             }, &editor);
     }
 
@@ -237,13 +240,19 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     Hiro::LogInfo(useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
 
+    const Hiro::MeshSettings primary{options.project.meshPosition, options.project.meshScale,
+        options.project.meshRotation, Hiro::MeshShape::Triangle, options.project.meshTint};
+    const auto collisionScene = Hiro::BuildSceneFrame({}, options.project.backgroundTint, primary, options.project.extraMeshes);
+    const auto resolve = [&](const auto& current, const auto& desired)
+    {
+        return Hiro::ResolveSceneMovement(collisionScene, options.project.playerMesh,
+            options.project.obstacleMask, current, desired);
+    };
     const auto renderProject = [&](float elapsedSeconds, const std::array<float, 2>& movement)
     {
         auto frame = Hiro::BuildSceneFrame(
             updateBackground(elapsedSeconds), options.project.backgroundTint,
-            {options.project.meshPosition, options.project.meshScale, options.project.meshRotation,
-                Hiro::MeshShape::Triangle, options.project.meshTint},
-            options.project.extraMeshes);
+            primary, options.project.extraMeshes);
         for (size_t axis = 0; axis < movement.size(); ++axis)
             frame.meshes[options.project.playerMesh].meshPosition[axis] += movement[axis];
         return renderer->Render(frame);
@@ -262,7 +271,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
     {
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
-        return renderProject(elapsed.count(), updateMovement(elapsed.count(), true));
+        return renderProject(elapsed.count(), updateMovement(elapsed.count(), true, resolve));
     });
     renderer.reset();
     if (IsWindow(window))

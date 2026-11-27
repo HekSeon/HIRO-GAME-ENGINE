@@ -69,11 +69,13 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view quadKey = "quad=";
     constexpr std::string_view tintListKey = "mesh_tints=";
     constexpr std::string_view playerKey = "player_mesh=";
+    constexpr std::string_view obstacleKey = "obstacle_mask=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
     bool hasRotation = false;
     bool hasPlayer = false;
+    bool hasObstacles = false;
     std::string tintList;
     std::string line;
     while (std::getline(file, line))
@@ -111,6 +113,15 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.playerMesh = static_cast<size_t>(player[0]);
             hasPlayer = true;
         }
+        else if (!hasObstacles && field.starts_with(obstacleKey))
+        {
+            const auto value = field.substr(obstacleKey.size());
+            const char* end = value.data() + value.size();
+            const auto result = std::from_chars(value.data(), end, loaded.obstacleMask);
+            if (result.ec != std::errc{} || result.ptr != end)
+                return false;
+            hasObstacles = true;
+        }
         else if (field.starts_with(tintListKey) && tintList.empty() && field.size() > tintListKey.size())
             tintList = field.substr(tintListKey.size());
         else if ((field.starts_with(extraKey) || field.starts_with(quadKey)) &&
@@ -129,7 +140,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         else
             return false;
     }
-    if (!file.eof() || file.bad() || loaded.playerMesh > loaded.extraMeshes.size())
+    if (!file.eof() || file.bad() || loaded.playerMesh > loaded.extraMeshes.size() ||
+        (static_cast<std::uint64_t>(loaded.obstacleMask) >> (loaded.extraMeshes.size() + 1)) != 0)
         return false;
 
     // Colors are optional and follow draw order, including the original triangle.
@@ -177,7 +189,7 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     file << "mesh_tints=" << settings.meshTint;
     for (const auto& mesh : settings.extraMeshes)
         file << ',' << mesh.tint;
-    file << "\nplayer_mesh=" << settings.playerMesh << '\n';
+    file << "\nplayer_mesh=" << settings.playerMesh << "\nobstacle_mask=" << settings.obstacleMask << '\n';
     file.close();
     if (!file)
     {

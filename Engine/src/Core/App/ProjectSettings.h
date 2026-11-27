@@ -3,6 +3,7 @@
 #include "Renderer/Renderer.h"
 
 #include <filesystem>
+#include <cstdint>
 
 namespace Hiro
 {
@@ -35,6 +36,7 @@ struct ProjectSettings
     std::vector<MeshSettings> extraMeshes;
     COLORREF meshTint = RGB(255, 255, 255);
     size_t playerMesh = 0;
+    std::uint32_t obstacleMask = 0;
     bool operator==(const ProjectSettings&) const = default;
 };
 

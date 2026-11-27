@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "Core/Log.h"
+#include "SceneCollision.h"
 #include "Core/Windows/KeyboardInput.h"
 #include "Renderer/BasicShaders.h"
 
@@ -39,7 +40,7 @@ enum Command : UINT
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
-    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh
+    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -129,6 +130,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
     m_extraMeshes = settings.extraMeshes;
     m_playerMesh = settings.playerMesh;
+    m_obstacles = settings.obstacleMask;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -259,7 +261,8 @@ bool Application::HasUnsavedChanges() const
     return m_savedSettings.graphicsApi != m_api || m_savedSettings.backgroundTint != m_backgroundTint ||
         m_savedSettings.meshPosition != m_primaryMesh.position || m_savedSettings.meshScale != m_primaryMesh.scale ||
         m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
-        m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh;
+        m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
+        m_savedSettings.obstacleMask != m_obstacles;
 }
 
 void Application::UpdateProjectTitle()
@@ -275,7 +278,7 @@ void Application::UpdateProjectTitle()
 bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
-        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh};
+        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -349,6 +352,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.extraMeshes = m_extraMeshes;
             settings.meshTint = m_primaryMesh.tint;
             settings.playerMesh = m_playerMesh;
+            settings.obstacleMask = m_obstacles;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -386,6 +390,7 @@ void Application::ChooseProject(ProjectDialog action)
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
     m_extraMeshes = settings.extraMeshes;
     m_playerMesh = settings.playerMesh;
+    m_obstacles = settings.obstacleMask;
     m_sceneSelection = 0;
     RefreshSceneList();
     ShowInspectorSelection();
@@ -712,8 +717,10 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 330, InspectorWidth - 20, 28, OpenTintMenu);
     m_inspectorPlayer = create(L"BUTTON", L"Set as Player", BS_OWNERDRAW,
         inspectorLeft, panelTop + 365, InspectorWidth - 20, 28, SetPlayerMesh);
+    m_inspectorObstacle = create(L"BUTTON", L"Obstacle: Off", BS_OWNERDRAW,
+        inspectorLeft, panelTop + 400, InspectorWidth - 20, 28, ToggleObstacle);
     if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
-        !m_inspectorTint || !m_inspectorPlayer)
+        !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
@@ -759,6 +766,12 @@ void Application::RefreshSceneList()
 
 void Application::ShowInspectorSelection()
 {
+    ShowWindow(m_inspectorObstacle, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
+    if (m_sceneSelection != 0)
+    {
+        const bool solid = (m_obstacles & (std::uint32_t{1} << (m_sceneSelection - 1))) != 0;
+        SetWindowTextW(m_inspectorObstacle, solid ? L"Obstacle: On" : L"Obstacle: Off");
+    }
     ShowWindow(m_inspectorPlayer, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     const bool playerSelected = m_sceneSelection == m_playerMesh + 1;
     SetWindowTextW(m_inspectorPlayer, playerSelected ? L"Player Mesh" : L"Set as Player");
@@ -823,7 +836,7 @@ void Application::ReadInspectorValues()
 
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
-    return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh};
+    return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh, m_obstacles};
 }
 
 void Application::UpdateEditMenu() const
@@ -857,6 +870,7 @@ void Application::RestoreSceneEdit(bool redo)
     m_primaryMesh = edit.primary;
     m_extraMeshes = edit.extra;
     m_playerMesh = edit.player;
+    m_obstacles = edit.obstacles;
     RefreshSceneList();
     ShowInspectorSelection();
     UpdateEditMenu();
@@ -1015,6 +1029,15 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
     return m_renderer->Render(frame);
+}
+
+std::array<float, 2> Application::ResolveMovement(const std::array<float, 2>& current,
+    const std::array<float, 2>& desired) const
+{
+    if (m_obstacles == 0 || current == desired)
+        return desired;
+    const auto frame = BuildSceneFrame({}, m_backgroundTint, m_primaryMesh, m_extraMeshes);
+    return ResolveSceneMovement(frame, m_playerMesh, m_obstacles, current, desired);
 }
 
 bool Application::TestPreviewControls()
@@ -1185,6 +1208,16 @@ void Application::HandleCommand(UINT command)
         RecordSceneEdit(previous);
         return;
     }
+    case ToggleObstacle:
+    {
+        if (m_sceneSelection == 0)
+            return;
+        const auto previous = CurrentSceneEdit();
+        m_obstacles ^= std::uint32_t{1} << (m_sceneSelection - 1);
+        ShowInspectorSelection();
+        RecordSceneEdit(previous);
+        return;
+    }
     case AddTriangle:
     case AddQuad:
     case RemoveTriangle:
@@ -1201,6 +1234,8 @@ void Application::HandleCommand(UINT command)
         else if (command == RemoveTriangle && m_sceneSelection > 1)
         {
             const size_t removed = m_sceneSelection - 1;
+            const auto lowerBits = (std::uint32_t{1} << removed) - 1;
+            m_obstacles = (m_obstacles & lowerBits) | ((m_obstacles >> 1) & ~lowerBits);
             if (m_playerMesh == removed)
                 m_playerMesh = 0;
             else if (m_playerMesh > removed)

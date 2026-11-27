@@ -1,0 +1,75 @@
+#include "SceneCollision.h"
+#include "Renderer/BasicShaders.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace Hiro
+{
+namespace
+{
+struct Bounds
+{
+    std::array<float, 2> low;
+    std::array<float, 2> high;
+};
+
+Bounds MeshBounds(const MeshDraw& mesh)
+{
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    Bounds bounds{{infinity, infinity}, {-infinity, -infinity}};
+    const auto range = GetMeshRange(mesh.shape);
+    const float cosine = std::cos(mesh.meshRotation);
+    const float sine = std::sin(mesh.meshRotation);
+    for (UINT index = range.first; index < range.first + range.count; ++index)
+    {
+        const auto& p = PreviewVertices[index].position;
+        const std::array point{
+            (cosine * p[0] - sine * p[1]) * mesh.meshScale + mesh.meshPosition[0],
+            (sine * p[0] + cosine * p[1]) * mesh.meshScale + mesh.meshPosition[1]};
+        for (size_t axis = 0; axis < point.size(); ++axis)
+        {
+            bounds.low[axis] = (std::min)(bounds.low[axis], point[axis]);
+            bounds.high[axis] = (std::max)(bounds.high[axis], point[axis]);
+        }
+    }
+    return bounds;
+}
+}
+
+std::array<float, 2> ResolveSceneMovement(const SceneFrame& frame, size_t player, std::uint32_t obstacles,
+    std::array<float, 2> offset, const std::array<float, 2>& desired)
+{
+    if (offset == desired || obstacles == 0)
+        return desired;
+
+    const auto body = MeshBounds(frame.meshes[player]);
+    // Sweep one axis at a time so diagonal motion can slide along a wall.
+    for (size_t axis = 0; axis < offset.size(); ++axis)
+    {
+        float move = desired[axis] - offset[axis];
+        const size_t cross = 1 - axis;
+        for (size_t index = 0; index < frame.meshes.size(); ++index)
+        {
+            if (index == player || !(obstacles & (std::uint32_t{1} << index)))
+                continue;
+
+            const auto wall = MeshBounds(frame.meshes[index]);
+            if (body.high[cross] + offset[cross] <= wall.low[cross] ||
+                body.low[cross] + offset[cross] >= wall.high[cross])
+                continue;
+
+            const float forwardGap = wall.low[axis] - (body.high[axis] + offset[axis]);
+            const float backwardGap = wall.high[axis] - (body.low[axis] + offset[axis]);
+            constexpr float tolerance = 0.00001f;
+            if (move > 0.0f && forwardGap >= -tolerance)
+                move = (std::min)(move, (std::max)(0.0f, forwardGap));
+            else if (move < 0.0f && backwardGap <= tolerance)
+                move = (std::max)(move, (std::min)(0.0f, backwardGap));
+        }
+        offset[axis] += move;
+    }
+    return offset;
+}
+}
