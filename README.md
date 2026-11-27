@@ -25,6 +25,8 @@ From the installation folder:
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.
 
+Hold **Shift** while dragging a mesh in the stopped editor viewport to move it along one axis.
+
 ## Export an edited game
 
 Open a saved project in a Release editor and select **File → Export Game**. Hiro creates a **-Build** folder next to the project with the saved scene, local assets and the engine files. Open **Play.cmd** inside that folder. Exports use the same runtime requirements as the editor that created them.

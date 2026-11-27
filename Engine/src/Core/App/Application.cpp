@@ -1238,8 +1238,18 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
             ReleaseCapture();
             return 0;
         }
-        const int dx = static_cast<int>(std::lround(200.0 * (cursor.x - app.m_dragStart.x) / width));
-        const int dy = static_cast<int>(std::lround(200.0 * (app.m_dragStart.y - cursor.y) / height));
+        LONG horizontal = cursor.x - app.m_dragStart.x;
+        LONG vertical = app.m_dragStart.y - cursor.y;
+        if (wParam & MK_SHIFT)
+        {
+            // Choose the dominant screen axis before converting to scene coordinates.
+            if (std::abs(horizontal) >= std::abs(vertical))
+                vertical = 0;
+            else
+                horizontal = 0;
+        }
+        const int dx = static_cast<int>(std::lround(200.0 * horizontal / width));
+        const int dy = static_cast<int>(std::lround(200.0 * vertical / height));
         const std::array position{
             std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
             std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};
