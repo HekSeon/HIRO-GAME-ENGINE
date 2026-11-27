@@ -45,7 +45,7 @@ enum Command : UINT
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
-    RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh
+    RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -130,6 +130,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
 {
     m_instance = instance;
     m_projectPath = projectPath;
+    m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
     m_backgroundTint = settings.backgroundTint;
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
@@ -900,7 +901,9 @@ void Application::ShowInspectorSelection()
         for (const auto& preset : TintPresets)
             if (preset.color == tint)
                 name = preset.name;
-        SetWindowTextW(m_inspectorTint, std::format(L"Color: {}...", name).c_str());
+        const auto label = std::format(L"Color: {}  #{:02X}{:02X}{:02X}", name,
+            GetRValue(tint), GetGValue(tint), GetBValue(tint));
+        SetWindowTextW(m_inspectorTint, label.c_str());
     }
     EnableMenuItem(m_editMenu, AddTriangle, MF_BYCOMMAND |
         (m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
@@ -955,6 +958,14 @@ void Application::ReadInspectorValues()
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
     return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh, m_obstacles, m_goalMesh};
+}
+
+void Application::SetSelectedTint(COLORREF tint)
+{
+    const auto previous = CurrentSceneEdit();
+    SelectedMesh().tint = tint;
+    ShowInspectorSelection();
+    RecordSceneEdit(previous);
 }
 
 void Application::UpdateEditMenu() const
@@ -1361,6 +1372,8 @@ void Application::HandleCommand(UINT command)
             AppendMenuW(menu, MF_STRING | (preset.color == SelectedMesh().tint ? MF_CHECKED : MF_UNCHECKED),
                 TintOriginal + index, preset.name);
         }
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, TintCustom, L"Custom Color...");
         RECT anchor{};
         GetWindowRect(m_inspectorTint, &anchor);
         const UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
@@ -1377,10 +1390,23 @@ void Application::HandleCommand(UINT command)
     {
         if (m_sceneSelection == 0)
             return;
-        const auto previous = CurrentSceneEdit();
-        SelectedMesh().tint = TintPresets[command - TintOriginal].color;
-        ShowInspectorSelection();
-        RecordSceneEdit(previous);
+        SetSelectedTint(TintPresets[command - TintOriginal].color);
+        return;
+    }
+    case TintCustom:
+    {
+        if (m_sceneSelection == 0)
+            return;
+        CHOOSECOLORW dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = m_window;
+        dialog.rgbResult = SelectedMesh().tint;
+        dialog.lpCustColors = m_customColors.data();
+        dialog.Flags = CC_RGBINIT | CC_FULLOPEN;
+        if (ChooseColorW(&dialog))
+            SetSelectedTint(dialog.rgbResult);
+        else if (const auto error = CommDlgExtendedError(); error != 0)
+            LogError(std::format("Could not open the color picker (0x{:08X}).", error).c_str());
         return;
     }
     case SetPlayerMesh:

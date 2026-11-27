@@ -55,6 +55,7 @@ private:
     void RefreshConsole();
     void ReadInspectorValues();
     void ShowInspectorSelection();
+    void SetSelectedTint(COLORREF tint);
     void RefreshSceneList();
     MeshSettings& SelectedMesh();
     struct SceneEdit
@@ -101,6 +102,7 @@ private:
     HWND m_inspectorTitle = nullptr;
     HWND m_inspectorReset = nullptr;
     HWND m_inspectorTint = nullptr;
+    std::array<COLORREF, 16> m_customColors{};
     HWND m_inspectorPlayer = nullptr;
     HWND m_inspectorObstacle = nullptr;
     HWND m_inspectorGoal = nullptr;
