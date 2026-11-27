@@ -40,7 +40,8 @@ enum Command : UINT
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
-    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal
+    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
+    RunProject
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -176,6 +177,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(file, MF_STRING, NewProject, L"&New Project...\tCtrl+N");
     AppendMenuW(file, MF_STRING, SaveProjectAs, L"Save Project &As...\tCtrl+Shift+S");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(file, MF_STRING, RunProject, L"&Run Project\tF6");
+    AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
     AppendMenuW(graphics, MF_STRING, SelectDx12, L"DirectX 12");
@@ -206,7 +209,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         {FVIRTKEY | FCONTROL, 'N', NewProject},
         {FVIRTKEY | FCONTROL | FSHIFT, 'S', SaveProjectAs},
         {FVIRTKEY | FCONTROL, 'Z', UndoScene},
-        {FVIRTKEY | FCONTROL, 'Y', RedoScene}
+        {FVIRTKEY | FCONTROL, 'Y', RedoScene},
+        {FVIRTKEY, VK_F6, RunProject}
     };
     m_shortcuts = CreateAcceleratorTableW(shortcuts, static_cast<int>(std::size(shortcuts)));
     if (!m_shortcuts)
@@ -254,6 +258,7 @@ void Application::UpdateProjectControls()
     const bool hasProject = !m_projectPath.empty();
     UpdateProjectTitle();
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_fileMenu, RunProject, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableWindow(GetDlgItem(m_window, RefreshAssetList), hasProject);
     EnableWindow(GetDlgItem(m_window, NewScriptMenu), hasProject);
     EnableWindow(GetDlgItem(m_window, ImportAssetFile), hasProject);
@@ -292,6 +297,46 @@ bool Application::SaveCurrentProject()
     UpdateProjectTitle();
     LogInfo("Project saved.");
     return true;
+}
+
+void Application::RunSavedProject()
+{
+    if (m_projectPath.empty())
+        return;
+    if (HasUnsavedChanges())
+    {
+        const int answer = MessageBoxW(m_window,
+            L"Save changes before running? Choose No to run the last saved version.",
+            L"Run Project", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3);
+        if (answer != IDNO && (answer != IDYES || !SaveCurrentProject()))
+            return;
+    }
+
+    std::wstring executable(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+    if (length == 0 || length >= executable.size())
+    {
+        LogWin32Error("Locate the game executable", GetLastError());
+        return;
+    }
+    executable.resize(length);
+
+    // Pass the executable separately and quote paths so spaces survive Win32 argument parsing.
+    auto commandLine = std::format(L"\"{}\" --project \"{}\"", executable, m_projectPath.native());
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(executable.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0,
+            nullptr, nullptr, &startup, &process))
+    {
+        LogWin32Error("Start game process", GetLastError());
+        MessageBoxW(m_window, L"Could not start the game. See the console for details.",
+            L"Hiro", MB_OK | MB_ICONERROR);
+        return;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    LogInfo("Game launched in a separate window.");
 }
 
 bool Application::ConfirmProjectChange()
@@ -1172,6 +1217,9 @@ void Application::HandleCommand(UINT command)
         return;
     case SaveProjectAs:
         ChooseProject(ProjectDialog::SaveAs);
+        return;
+    case RunProject:
+        RunSavedProject();
         return;
     case Save:
         if (!m_projectPath.empty())

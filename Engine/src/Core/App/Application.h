@@ -47,6 +47,7 @@ private:
     enum class ProjectDialog { Open, New, SaveAs };
     void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
+    void RunSavedProject();
     bool ConfirmProjectChange();
     void UpdateProjectControls();
     void UpdateProjectTitle();
