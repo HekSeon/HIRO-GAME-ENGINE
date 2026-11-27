@@ -92,7 +92,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 }
 
 template<typename IsEditorMinimized, typename RenderFrame>
-int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame, const Hiro::Application* editor = nullptr)
+int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame, Hiro::Application* editor = nullptr)
 {
     while (true)
     {
@@ -141,6 +141,18 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         color[2] = managedGame.Update(elapsedSeconds);
 #endif
         return color;
+    };
+
+    const auto updateCamera = [&](Hiro::Camera2D camera, float elapsedSeconds)
+    {
+        Hiro::Game::UpdateCamera(camera, elapsedSeconds);
+#ifdef HIRO_ENABLE_CSHARP
+        managedGame.UpdateCamera(camera, elapsedSeconds);
+#endif
+        for (auto& axis : camera.position)
+            axis = std::clamp(axis, -Hiro::Camera2D::CenterLimit, Hiro::Camera2D::CenterLimit);
+        camera.zoomPercent = std::clamp(camera.zoomPercent, Hiro::Camera2D::MinZoom, Hiro::Camera2D::MaxZoom);
+        return camera;
     };
 
     const auto advanceMovement = [&](std::array<float, 2> offset, float horizontal, float vertical, float delta)
@@ -209,8 +221,11 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             return 1;
 
         if (options.renderSmokeTest)
-            return editor.Render(updateBackground(0.0f), advanceMovement({}, 1.0f, 1.0f, 0.25f)) &&
+        {
+            const auto camera = updateCamera(editor.ProjectCamera(), 0.0f);
+            return editor.Render(updateBackground(0.0f), advanceMovement({}, 1.0f, 1.0f, 0.25f), &camera) &&
                 editor.TestPreviewControls() ? 0 : 1;
+        }
 
         editor.Show(showCommand);
         return RunFrames([&] { return editor.IsEditorMinimized(); },
@@ -226,7 +241,9 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
                     [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); },
                     [&](const auto& position) { return editor.HasReachedGoal(position); });
                 editor.ShowGoalResult(reachedGoal);
-                return editor.Render(updateBackground(elapsed), movement);
+                const auto camera = editor.IsPreviewActive() ?
+                    updateCamera(editor.ProjectCamera(), elapsed) : editor.ProjectCamera();
+                return editor.Render(updateBackground(elapsed), movement, &camera);
             }, &editor);
     }
 
@@ -292,6 +309,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             primary, options.project.extraMeshes);
         for (size_t axis = 0; axis < movement.size(); ++axis)
             frame.meshes[options.project.playerMesh].meshPosition[axis] += movement[axis];
+        Hiro::ApplyCamera(frame, updateCamera(options.project.camera, elapsedSeconds));
         return renderer->Render(frame);
     };
 

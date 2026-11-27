@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/Renderer.h"
+#include <Hiro/Camera2D.h>
 
 #include <filesystem>
 #include <cstdint>
@@ -43,12 +44,14 @@ struct ProjectSettings
     int goalMesh = -1;
     std::wstring meshName;
     int playerSpeedPercent = 100;
+    Camera2D camera;
     bool operator==(const ProjectSettings&) const = default;
 };
 
 bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings);
 bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting = true);
 bool IsValidMeshName(const std::wstring& name);
+void ApplyCamera(SceneFrame& frame, const Camera2D& camera);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     const MeshSettings& primary,

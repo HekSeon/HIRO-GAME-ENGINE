@@ -17,10 +17,13 @@ public:
     bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
         const ProjectSettings& settings);
     void Show(int showCommand) const;
-    bool TranslateShortcut(MSG& message) const;
+    bool TranslateShortcut(MSG& message);
     bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
-    bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {});
+    bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {},
+        const Camera2D* camera = nullptr);
+    const Camera2D& ProjectCamera() const { return m_camera; }
+    bool IsPreviewActive() const;
     bool IsPlaying() const;
     float PlayerSpeedMultiplier() const { return m_playerSpeedPercent / 100.0f; }
     void RestartPreview();
@@ -55,7 +58,8 @@ private:
     void UpdateProjectControls();
     void UpdateProjectTitle();
     bool HasUnsavedChanges() const;
-    void RefreshConsole();
+    void RefreshConsole(bool force = false);
+    void CopyConsole();
     void ReadInspectorValues();
     void ShowInspectorSelection();
     void SetSelectedTint(COLORREF tint);
@@ -120,6 +124,7 @@ private:
     std::array<int, 2> m_dragPosition{};
     std::filesystem::path m_assetFolder;
     std::uint64_t m_logRevision = 0;
+    bool m_consoleErrorsOnly = false;
     std::array<HWND, 4> m_inspectorSliders{};
     std::array<HWND, 4> m_inspectorLabels{};
     std::array<int, 3> m_backgroundTint{};
@@ -130,7 +135,9 @@ private:
     int m_goalMesh = -1;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
+    Camera2D m_camera;
     int m_playerSpeedPercent = 100;
+    HMENU m_zoomMenu = nullptr;
     HMENU m_speedMenu = nullptr;
     HMENU m_fileMenu = nullptr;
     HMENU m_editMenu = nullptr;

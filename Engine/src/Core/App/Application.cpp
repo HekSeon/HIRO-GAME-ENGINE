@@ -48,7 +48,8 @@ enum Command : UINT
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
-    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, FocusScene, FocusAssets, FocusConsole
+    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
+    Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -135,6 +136,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
+    m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     m_backgroundTint = settings.backgroundTint;
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle,
@@ -175,9 +177,10 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     const HMENU settingsMenu = CreatePopupMenu();
     const HMENU graphics = CreatePopupMenu();
     const HMENU speed = CreatePopupMenu();
-    if (!menu || !file || !edit || !window || !settingsMenu || !graphics || !speed)
+    const HMENU zoom = CreatePopupMenu();
+    if (!menu || !file || !edit || !window || !settingsMenu || !graphics || !speed || !zoom)
     {
-        for (const HMENU handle : {menu, file, edit, window, settingsMenu, graphics, speed})
+        for (const HMENU handle : {menu, file, edit, window, settingsMenu, graphics, speed, zoom})
             if (handle)
                 DestroyMenu(handle);
         LogError("Could not create the editor menus.");
@@ -204,6 +207,11 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(speed, MF_STRING, SpeedNormal, L"100%");
     AppendMenuW(speed, MF_STRING, SpeedFast, L"150%");
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(speed), L"Player Speed");
+    AppendMenuW(zoom, MF_STRING, Zoom50, L"50%");
+    AppendMenuW(zoom, MF_STRING, Zoom100, L"100%");
+    AppendMenuW(zoom, MF_STRING, Zoom150, L"150%");
+    AppendMenuW(zoom, MF_STRING, Zoom200, L"200%");
+    AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(zoom), L"Camera Zoom");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
@@ -228,6 +236,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     }
     m_graphicsMenu = graphics;
     m_speedMenu = speed;
+    m_zoomMenu = zoom;
     m_fileMenu = file;
     m_editMenu = edit;
     ACCEL shortcuts[]{
@@ -323,7 +332,7 @@ void Application::LayoutEditor()
             x += horizontal;
         if (y >= ToolbarHeight + ViewportHeight)
             y += vertical;
-        if (child == m_console || child == m_consoleLabel)
+        if (child == m_console)
             width += horizontal;
         SetWindowPos(child, nullptr, x, y, width, original.bottom - original.top, SWP_NOZORDER | SWP_NOACTIVATE);
     }
@@ -334,6 +343,9 @@ void Application::LayoutEditor()
 void Application::UpdateProjectControls()
 {
     CheckMenuRadioItem(m_speedMenu, SpeedHalf, SpeedFast, SpeedHalf + m_playerSpeedPercent / 50 - 1, MF_BYCOMMAND);
+    for (UINT item = Zoom50; item <= Zoom200; ++item)
+        CheckMenuItem(m_zoomMenu, item, MF_BYCOMMAND |
+            (m_camera.zoomPercent == 50 * static_cast<int>(item - Zoom50 + 1) ? MF_CHECKED : MF_UNCHECKED));
     const bool hasProject = !m_projectPath.empty();
     UpdateProjectTitle();
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
@@ -351,7 +363,8 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
         m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
         m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh ||
-        m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent;
+        m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent ||
+        m_savedSettings.camera != m_camera;
 }
 
 void Application::UpdateProjectTitle()
@@ -368,7 +381,7 @@ bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
         m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
-        m_primaryMesh.name, m_playerSpeedPercent};
+        m_primaryMesh.name, m_playerSpeedPercent, m_camera};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -498,6 +511,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.playerMesh = m_playerMesh;
             settings.obstacleMask = m_obstacles;
             settings.goalMesh = m_goalMesh;
+            settings.camera = m_camera;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -516,6 +530,7 @@ void Application::ChooseProject(ProjectDialog action)
     const bool sameAssetRoot = path.parent_path() == m_projectPath.parent_path();
     m_projectPath = path;
     m_savedSettings = settings;
+    m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     if (saveAs)
     {
@@ -787,13 +802,22 @@ bool Application::CreateConsolePanel()
     constexpr int left = AssetsWidth + 10;
     constexpr int width = EditorWidth - left - 10;
     m_consoleLabel = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
-        left, top + 4, width, 21, m_window, nullptr, m_instance, nullptr);
+        left, top + 4, 65, 21, m_window, nullptr, m_instance, nullptr);
+    const HWND clear = CreateWindowExW(0, L"BUTTON", L"Clear", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        left + 72, top + 2, 56, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ClearConsole)), m_instance, nullptr);
     m_console = CreateWindowExW(0, L"LISTBOX", nullptr,
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED |
         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
         left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
-    if (!m_consoleLabel || !m_console)
+    const HWND errors = CreateWindowExW(0, L"BUTTON", L"Errors only", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        left + 134, top + 2, 96, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ToggleConsoleErrors)), m_instance, nullptr);
+    const HWND copy = CreateWindowExW(0, L"BUTTON", L"Copy", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        left + 236, top + 2, 56, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(CopyConsoleText)), m_instance, nullptr);
+    if (!m_consoleLabel || !m_console || !clear || !errors || !copy)
     {
         LogError("Could not create the editor console.");
         return false;
@@ -802,9 +826,9 @@ bool Application::CreateConsolePanel()
     return true;
 }
 
-void Application::RefreshConsole()
+void Application::RefreshConsole(bool force)
 {
-    const auto history = ReadLogHistory(m_logRevision);
+    const auto history = ReadLogHistory(m_logRevision, force);
     if (!history)
         return;
 
@@ -813,6 +837,8 @@ void Application::RefreshConsole()
     SendMessageW(m_console, LB_RESETCONTENT, 0, 0);
     for (const auto& entry : *history)
     {
+        if (m_consoleErrorsOnly && !entry.error)
+            continue;
         const std::string line = (entry.error ? "[ERROR] " : "[INFO] ") + entry.message;
         const int size = MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, nullptr, 0);
         if (size <= 0)
@@ -831,6 +857,50 @@ void Application::RefreshConsole()
         SendMessageW(m_console, LB_SETTOPINDEX, count - visibleRows, 0);
     SendMessageW(m_console, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(m_console, nullptr, TRUE);
+}
+
+void Application::CopyConsole()
+{
+    RefreshConsole();
+    std::wstring text;
+    const auto count = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
+    for (LRESULT index = 0; index < count; ++index)
+    {
+        const auto length = SendMessageW(m_console, LB_GETTEXTLEN, index, 0);
+        if (length == LB_ERR)
+            continue;
+        const auto start = text.size();
+        text.resize(start + static_cast<size_t>(length) + 1);
+        SendMessageW(m_console, LB_GETTEXT, index, reinterpret_cast<LPARAM>(text.data() + start));
+        text.resize(start + static_cast<size_t>(length));
+        text += L"\r\n";
+    }
+    if (text.empty())
+        return;
+
+    const auto bytes = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL buffer = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!buffer)
+    {
+        LogError("Could not allocate clipboard text.");
+        return;
+    }
+    void* destination = GlobalLock(buffer);
+    if (destination)
+    {
+        CopyMemory(destination, text.c_str(), bytes);
+        GlobalUnlock(buffer);
+        if (OpenClipboard(m_window))
+        {
+            // Windows owns the allocation once it accepts the clipboard data.
+            const bool copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, buffer);
+            CloseClipboard();
+            if (copied)
+                return;
+        }
+    }
+    GlobalFree(buffer);
+    LogError("Could not copy console text to the clipboard.");
 }
 
 bool Application::CreateScenePanels()
@@ -1126,11 +1196,12 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         const auto hit = [&](const MeshSettings& mesh)
         {
             // Invert the render transform before testing the source vertices.
+            const auto& camera = app.ProjectCamera();
             const float scale = mesh.scale / 100.0f;
-            const float u = (2.0f * (cursor.x - scene.left) / (scene.right - scene.left) -
-                1.0f - mesh.position[0] / 100.0f) / scale;
-            const float v = (1.0f - 2.0f * (cursor.y - scene.top) / (scene.bottom - scene.top) -
-                mesh.position[1] / 100.0f) / scale;
+            const float u = ((2.0f * (cursor.x - scene.left) / (scene.right - scene.left) - 1.0f) /
+                camera.Zoom() + camera.Center(0) - mesh.position[0] / 100.0f) / scale;
+            const float v = ((1.0f - 2.0f * (cursor.y - scene.top) / (scene.bottom - scene.top)) /
+                camera.Zoom() + camera.Center(1) - mesh.position[1] / 100.0f) / scale;
             const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
             const float x = std::cos(angle) * u + std::sin(angle) * v;
             const float y = -std::sin(angle) * u + std::cos(angle) * v;
@@ -1189,8 +1260,19 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
             ReleaseCapture();
             return 0;
         }
-        const int dx = static_cast<int>(std::lround(200.0 * (cursor.x - app.m_dragStart.x) / width));
-        const int dy = static_cast<int>(std::lround(200.0 * (app.m_dragStart.y - cursor.y) / height));
+        LONG horizontal = cursor.x - app.m_dragStart.x;
+        LONG vertical = app.m_dragStart.y - cursor.y;
+        if (wParam & MK_SHIFT)
+        {
+            // Choose the dominant screen axis before converting to scene coordinates.
+            if (std::abs(horizontal) >= std::abs(vertical))
+                vertical = 0;
+            else
+                horizontal = 0;
+        }
+        const float zoom = app.ProjectCamera().Zoom();
+        const int dx = static_cast<int>(std::lround(200.0 * horizontal / width / zoom));
+        const int dy = static_cast<int>(std::lround(200.0 * vertical / height / zoom));
         const std::array position{
             std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
             std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};
@@ -1213,8 +1295,17 @@ void Application::Show(int showCommand) const
     ShowWindow(m_window, showCommand);
 }
 
-bool Application::TranslateShortcut(MSG& message) const
+bool Application::TranslateShortcut(MSG& message)
 {
+    if (m_dragEdit && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
+    {
+        SelectedMesh().position = m_dragPosition;
+        // Capture loss normally commits the gesture. Clear the snapshot before releasing it.
+        m_dragEdit.reset();
+        ReleaseCapture();
+        ShowInspectorSelection();
+        return true;
+    }
     return TranslateAcceleratorW(m_window, m_shortcuts, &message) != 0;
 }
 
@@ -1249,7 +1340,12 @@ void Application::ShowGoalResult(bool reached)
     SetWindowTextW(m_previewStatus, reached ? L"Goal reached!  Press R to restart" : EditorVersion);
 }
 
-bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset)
+bool Application::IsPreviewActive() const
+{
+    return m_playback != Playback::Stopped;
+}
+
+bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset, const Camera2D* camera)
 {
     if (m_titleDirty != HasUnsavedChanges())
         UpdateProjectTitle();
@@ -1260,6 +1356,7 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
+    ApplyCamera(frame, camera ? *camera : ProjectCamera());
     return m_renderer->Render(frame);
 }
 
@@ -1288,6 +1385,17 @@ bool Application::TestPreviewControls()
         return false;
 
     const auto send = [&](Command command) { SendMessageW(m_window, WM_COMMAND, command, 0); };
+    send(ToggleConsoleErrors);
+    const auto errors = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
+    if (errors == 0 || errors >= count)
+        return false;
+    for (LRESULT index = 0; index < errors; ++index)
+        if (SendMessageW(m_console, LB_GETITEMDATA, index, 0) != 1)
+            return false;
+    send(ToggleConsoleErrors);
+    if (SendMessageW(m_console, LB_GETCOUNT, 0, 0) != count)
+        return false;
+
     send(Play);
     if (m_playback != Playback::Playing || IsWindowEnabled(m_play))
         return false;
@@ -1397,12 +1505,34 @@ void Application::HandleCommand(UINT command)
     case FocusConsole:
         SetFocus(m_console);
         return;
+    case ClearConsole:
+        ClearLogHistory();
+        RefreshConsole();
+        return;
+    case ToggleConsoleErrors:
+        m_consoleErrorsOnly = !m_consoleErrorsOnly;
+        SetDlgItemTextW(m_window, ToggleConsoleErrors, m_consoleErrorsOnly ? L"Show all" : L"Errors only");
+        RefreshConsole(true);
+        return;
+    case CopyConsoleText:
+        CopyConsole();
+        return;
     case SpeedHalf:
     case SpeedNormal:
     case SpeedFast:
         m_playerSpeedPercent = 50 * static_cast<int>(command - SpeedHalf + 1);
         UpdateProjectControls();
         LogInfo(std::format("Player speed set to {}%.", m_playerSpeedPercent).c_str());
+        return;
+    case Zoom50:
+    case Zoom100:
+    case Zoom150:
+    case Zoom200:
+        if (m_dragEdit)
+            ReleaseCapture();
+        m_camera.zoomPercent = 50 * static_cast<int>(command - Zoom50 + 1);
+        UpdateProjectControls();
+        LogInfo(std::format("Camera zoom set to {}%.", m_camera.zoomPercent).c_str());
         return;
     case Save:
         if (!m_projectPath.empty())

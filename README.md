@@ -27,6 +27,16 @@ From the installation folder:
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.
 
+Hold **Shift** while dragging a mesh in the stopped editor viewport to move it along one axis.
+
+To set the 2D camera, add `camera=x,y,zoom` to a `.hiro` project. The center coordinates range from −100 to 100 in scene units, and zoom ranges from 50% to 200%. For example, `camera=25,0,150` centers the view to the right at 150% zoom. Existing projects default to `camera=0,0,100`.
+
+C++ gameplay code can include `<Hiro/Camera2D.h>` and adjust the camera in `Hiro::Game::UpdateCamera` in `Game/Native/BackgroundScript.h`. The callback receives the saved camera each frame. For example, set `camera.position = {25, 0};` and `camera.zoomPercent = 150;` to override the gameplay view. Rebuild Hiro to apply changes to the callback.
+
+With C# enabled, `Hiro.Game.BackgroundScript.UpdateCamera` in `Game/Managed/BackgroundScript.cs` receives the camera after the C++ callback. Use its `ref Camera2D` argument to update `X`, `Y`, or `ZoomPercent` before rendering. Rebuild Hiro to load the updated assembly.
+
+To change the saved zoom in the editor, select **Edit → Engine Settings → Camera Zoom** and save the project. The presets preserve the camera center.
+
 ## Export an edited game
 
 Open a saved project in a Release editor and select **File → Export Game**. Hiro creates a **-Build** folder next to the project with the saved scene, local assets and the engine files. Open **Play.cmd** inside that folder. Exports use the same runtime requirements as the editor that created them.

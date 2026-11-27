@@ -102,5 +102,21 @@ bool ManagedGame::Initialize()
         return false;
     }
     m_moveVertical = reinterpret_cast<MoveFunction>(moveAddress);
+    void* cameraAddress = nullptr;
+    status = loadAssembly(assembly.c_str(), L"Hiro.Game.BackgroundScript, Hiro.Game", L"UpdateCameraFromNative",
+        UNMANAGEDCALLERSONLY_METHOD, nullptr, &cameraAddress);
+    if (status != 0 || !cameraAddress)
+    {
+        Hiro::LogError(std::format("Could not bind the C# camera hook (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
+        return false;
+    }
+    m_updateCamera = reinterpret_cast<CameraFunction>(cameraAddress);
     return true;
+}
+
+void ManagedGame::UpdateCamera(Hiro::Camera2D& camera, float elapsedSeconds) const
+{
+    const auto updated = m_updateCamera({camera.position[0], camera.position[1], camera.zoomPercent}, elapsedSeconds);
+    camera = {{updated.x, updated.y}, updated.zoomPercent};
 }

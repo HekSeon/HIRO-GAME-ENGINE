@@ -57,15 +57,22 @@ inline void RecordLog(bool error, const char* message)
 }
 }
 
-inline std::optional<std::deque<LogEntry>> ReadLogHistory(std::uint64_t& revision)
+inline std::optional<std::deque<LogEntry>> ReadLogHistory(std::uint64_t& revision, bool force)
 {
     const std::lock_guard lock(Detail::LogMutex);
-    if (revision == Detail::LogRevision)
+    if (!force && revision == Detail::LogRevision)
         return std::nullopt;
 
     auto history = Detail::LogHistory;
     revision = Detail::LogRevision;
     return history;
+}
+
+inline void ClearLogHistory()
+{
+    const std::lock_guard lock(Detail::LogMutex);
+    Detail::LogHistory.clear();
+    ++Detail::LogRevision;
 }
 
 inline void LogInfo(const char* message)

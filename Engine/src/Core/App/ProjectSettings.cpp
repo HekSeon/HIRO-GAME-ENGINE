@@ -85,6 +85,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view playerKey = "player_mesh=";
     constexpr std::string_view obstacleKey = "obstacle_mask=";
     constexpr std::string_view goalKey = "goal_mesh=";
+    constexpr std::string_view cameraKey = "camera=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
@@ -107,6 +108,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         else if (!hasPosition && field.starts_with(positionKey) &&
             ParseComponents(field.substr(positionKey.size()), loaded.meshPosition, -MaxPositionPercent, MaxPositionPercent))
             hasPosition = true;
+        else if (field.starts_with(cameraKey))
+        {
+            std::array<int, 3> camera{};
+            if (!ParseComponents(field.substr(cameraKey.size()), camera, -Camera2D::CenterLimit, Camera2D::MaxZoom) ||
+                camera[0] > Camera2D::CenterLimit || camera[1] > Camera2D::CenterLimit || camera[2] < Camera2D::MinZoom)
+                return false;
+            loaded.camera = {{camera[0], camera[1]}, camera[2]};
+        }
         else if (!hasScale && field.starts_with(scaleKey))
         {
             std::array<int, 1> scale{};
@@ -265,6 +274,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
         file << ',' << mesh.tint;
     file << "\nplayer_mesh=" << settings.playerMesh << "\nobstacle_mask=" << settings.obstacleMask
          << "\ngoal_mesh=" << settings.goalMesh << "\nplayer_speed=" << settings.playerSpeedPercent << '\n';
+    file << "camera=" << settings.camera.position[0] << ',' << settings.camera.position[1]
+         << ',' << settings.camera.zoomPercent << '\n';
     // The first comma separates the mesh index from the UTF-8 name.
     const auto writeName = [&](size_t index, const std::wstring& name)
     {
@@ -312,6 +323,18 @@ ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint)
         color[channel] = std::clamp(color[channel] * scale, 0.0f, 1.0f);
     }
     return color;
+}
+
+void ApplyCamera(SceneFrame& frame, const Camera2D& camera)
+{
+    // Project draw commands after gameplay so collision stays in world coordinates.
+    const float zoom = camera.Zoom();
+    for (auto& mesh : frame.meshes)
+    {
+        for (size_t axis = 0; axis < mesh.meshPosition.size(); ++axis)
+            mesh.meshPosition[axis] = (mesh.meshPosition[axis] - camera.Center(axis)) * zoom;
+        mesh.meshScale *= zoom;
+    }
 }
 
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
