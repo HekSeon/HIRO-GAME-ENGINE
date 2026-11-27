@@ -54,6 +54,7 @@ constexpr COLORREF EditorBackground = RGB(33, 32, 34);
 constexpr COLORREF EditorText = RGB(239, 233, 225);
 constexpr COLORREF EditorAccent = RGB(248, 179, 73);
 constexpr UINT LogoId = 201;
+constexpr UINT BuildStatusId = 202;
 constexpr wchar_t EditorVersion[] = L"Hiro v" HIRO_VERSION;
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
 constexpr std::array<const wchar_t*, 4> TransformLabels{L"X", L"Y", L"Scale", L"Rotation"};
@@ -300,9 +301,11 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_stop = createButton(L"Stop", Stop, 2);
     m_previewStatus = CreateWindowExW(0, L"STATIC", EditorVersion, WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
         EditorWidth - 335, 12, 320, 22, m_window, nullptr, instance, nullptr);
+    m_buildStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
+        EditorWidth - 335, 22, 320, 17, m_window, reinterpret_cast<HMENU>(BuildStatusId), instance, nullptr);
     const HWND logo = CreateWindowExW(0, L"STATIC", L"HE", WS_CHILD | WS_VISIBLE | SS_CENTER,
         8, 12, 32, 22, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(LogoId)), instance, nullptr);
-    if (!m_play || !m_pause || !m_stop || !m_previewStatus || !logo)
+    if (!m_play || !m_pause || !m_stop || !m_previewStatus || !m_buildStatus || !logo)
     {
         LogError("Could not create the editor toolbar.");
         return false;
@@ -339,7 +342,8 @@ void Application::CaptureLayout()
     // Record child rectangles once, so repeated resizes never accumulate rounding errors.
     for (HWND child = GetWindow(m_window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
-        if (child == m_viewport || child == m_play || child == m_pause || child == m_stop || child == m_previewStatus)
+        if (child == m_viewport || child == m_play || child == m_pause || child == m_stop ||
+            child == m_previewStatus || child == m_buildStatus)
             continue;
         RECT original{};
         GetWindowRect(child, &original);
@@ -417,8 +421,9 @@ void Application::LayoutEditor()
     }
     // Reserve a separate area to the right so status text cannot cover the transport buttons.
     const int statusLeft = (std::max)(clientWidth - 335, x + 6);
-    SetWindowPos(m_previewStatus, nullptr, statusLeft, 12, (std::max)(0, clientWidth - 15 - statusLeft),
-        22, SWP_NOZORDER | SWP_NOACTIVATE);
+    const int statusWidth = (std::max)(0, clientWidth - 15 - statusLeft);
+    SetWindowPos(m_previewStatus, nullptr, statusLeft, 3, statusWidth, 18, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(m_buildStatus, nullptr, statusLeft, 22, statusWidth, 17, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight, inspectorLeft - sceneWidth,
         contentHeight, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(m_window, nullptr, TRUE);
@@ -642,6 +647,20 @@ HRESULT CALLBACK BuildProgress(HWND window, UINT notification, WPARAM button, LP
 }
 }
 
+void Application::ShowBuildState(BuildState state)
+{
+    m_buildState = state;
+    switch (state)
+    {
+    case BuildState::Idle: SetWindowTextW(m_buildStatus, L""); break;
+    case BuildState::Building: SetWindowTextW(m_buildStatus, L"Building gameplay..."); break;
+    case BuildState::Cached: SetWindowTextW(m_buildStatus, L"Build up to date"); break;
+    case BuildState::Succeeded: SetWindowTextW(m_buildStatus, L"Build succeeded"); break;
+    case BuildState::Failed: SetWindowTextW(m_buildStatus, L"Build failed"); break;
+    }
+    RedrawWindow(m_buildStatus, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+}
+
 bool Application::PrepareEditorPlay()
 {
     if (m_skipPreviewBuild || m_projectPath.empty())
@@ -661,6 +680,9 @@ bool Application::PrepareEditorPlay()
     constexpr auto vulkan = L"OFF";
 #endif
     const auto output = source / L"build/editor-preview" / std::format(L"ninja-cs-{}-vk-{}", csharp, vulkan);
+    const auto stamp = output / L"source.sha256";
+    std::error_code stampError;
+    const auto priorBuild = std::filesystem::last_write_time(stamp, stampError);
     auto command = std::format(L"\"{}\" \"-DSOURCE={}\" \"-DOUTPUT={}\" -DCSHARP={} -DVULKAN={} -P \"{}\"",
         HIRO_CMAKE_EXE, source.native(), output.native(), csharp, vulkan, script.native());
     STARTUPINFOW startup{sizeof(startup)};
@@ -669,11 +691,13 @@ bool Application::PrepareEditorPlay()
             nullptr, source.c_str(), &startup, &process))
     {
         LogWin32Error("Start preview build", GetLastError());
+        ShowBuildState(BuildState::Failed);
         return false;
     }
     CloseHandle(process.hThread);
     if (WaitForSingleObject(process.hProcess, 180) == WAIT_TIMEOUT)
     {
+        ShowBuildState(BuildState::Building);
         TASKDIALOGCONFIG dialog{sizeof(dialog)};
         dialog.hwndParent = m_window;
         dialog.dwFlags = TDF_SHOW_MARQUEE_PROGRESS_BAR | TDF_CALLBACK_TIMER;
@@ -690,6 +714,7 @@ bool Application::PrepareEditorPlay()
     CloseHandle(process.hProcess);
     if (result != 0)
     {
+        ShowBuildState(BuildState::Failed);
         const auto log = output / L"build.log";
         LogError("Gameplay build failed. Preview was not started.");
         const auto message = std::format(L"Preview build failed. See the build log:\n{}", log.native());
@@ -703,17 +728,27 @@ bool Application::PrepareEditorPlay()
         file >> value;
         return value;
     };
-    const auto stamp = output / L"source.sha256";
     const auto fingerprint = readFingerprint(stamp);
     const auto executable = CurrentExecutable();
+    std::error_code currentStampError;
+    const auto currentBuild = std::filesystem::last_write_time(stamp, currentStampError);
+    const auto success = !stampError && !currentStampError && priorBuild == currentBuild ?
+        BuildState::Cached : BuildState::Succeeded;
     if (fingerprint.empty() || !executable)
+    {
+        ShowBuildState(BuildState::Failed);
         return false;
+    }
     if (fingerprint == m_loadedPreviewFingerprint || fingerprint == readFingerprint(executable->parent_path() / L"source.sha256"))
+    {
+        ShowBuildState(success);
         return true;
+    }
 
     const auto binaries = output / L"bin";
     if (!m_nativePlayer->Reload(binaries / L"HiroNativePlayer.dll"))
     {
+        ShowBuildState(BuildState::Failed);
         MessageBoxW(m_window, L"Could not load the rebuilt player module. See the console for details.",
             L"Hiro", MB_OK | MB_ICONERROR);
         return false;
@@ -726,6 +761,7 @@ bool Application::PrepareEditorPlay()
     if (nextManaged.empty() || (nextManaged != m_loadedManagedFingerprint &&
         !m_managedGame->Reload(binaries / L"Managed/Hiro.Game.dll")))
     {
+        ShowBuildState(BuildState::Failed);
         LogError("Could not load the rebuilt C# gameplay. Preview was not started.");
         MessageBoxW(m_window, L"Could not load C# gameplay. See the console for details.",
             L"Hiro", MB_OK | MB_ICONERROR);
@@ -736,6 +772,7 @@ bool Application::PrepareEditorPlay()
     m_loadedManagedFingerprint = nextManaged;
 #endif
     m_loadedPreviewFingerprint = fingerprint;
+    ShowBuildState(success);
     LogInfo("C++ player and goal code reloaded in the editor.");
     return true;
 }
@@ -2490,7 +2527,11 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         const bool list = message != WM_CTLCOLORSTATIC;
         const bool logo = GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == LogoId;
         const auto background = list ? ConsoleBackground : EditorBackground;
-        SetTextColor(dc, logo ? EditorAccent : EditorText);
+        const bool build = app && GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == BuildStatusId;
+        const auto buildColor = build && app->m_buildState == BuildState::Failed ? RGB(255, 120, 120) :
+            build && (app->m_buildState == BuildState::Cached || app->m_buildState == BuildState::Succeeded) ?
+            RGB(154, 214, 154) : EditorAccent;
+        SetTextColor(dc, logo || build ? buildColor : EditorText);
         SetBkColor(dc, background);
         SetDCBrushColor(dc, background);
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));

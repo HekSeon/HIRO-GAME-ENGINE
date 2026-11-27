@@ -73,6 +73,8 @@ private:
     bool SaveCurrentProject();
     void RunSavedProject();
     bool PrepareEditorPlay();
+    enum class BuildState { Idle, Building, Cached, Succeeded, Failed };
+    void ShowBuildState(BuildState state);
     bool LaunchSavedProject(const std::filesystem::path& executable);
     void ExportSavedProject();
     bool ChooseSavedVersion(const wchar_t* title);
@@ -125,6 +127,8 @@ private:
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
     HWND m_previewStatus = nullptr;
+    HWND m_buildStatus = nullptr;
+    BuildState m_buildState = BuildState::Idle;
     bool m_goalResultShown = false;
     HWND m_console = nullptr;
     HWND m_consoleLabel = nullptr;
