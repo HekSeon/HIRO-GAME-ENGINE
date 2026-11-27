@@ -15,7 +15,7 @@ public:
     bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
         const ProjectSettings& settings);
     void Show(int showCommand) const;
-    bool IsMinimized() const;
+    bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
     bool Render(const ClearColor& color);
     bool TestPreviewControls();
@@ -24,6 +24,8 @@ private:
     using Clock = std::chrono::steady_clock;
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+    static LRESULT CALLBACK ViewportProc(HWND window, UINT message, WPARAM wParam,
+        LPARAM lParam, UINT_PTR subclass, DWORD_PTR data);
     bool CreateScenePanels();
     bool CreateAssetsPanel();
     void RefreshAssets();
@@ -56,6 +58,8 @@ private:
     HWND m_inspectorTitle = nullptr;
     HWND m_inspectorReset = nullptr;
     bool m_meshSelected = false;
+    POINT m_dragStart{};
+    std::array<int, 2> m_dragPosition{};
     std::filesystem::path m_assetFolder;
     std::uint64_t m_logRevision = 0;
     std::array<HWND, 3> m_inspectorSliders{};

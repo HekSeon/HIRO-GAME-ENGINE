@@ -1,8 +1,11 @@
 #include "Application.h"
 #include "Core/Log.h"
+#include "Renderer/BasicShaders.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
+#include <windowsx.h>
+#include <cmath>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -599,7 +602,7 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
     }
 
     auto renderer = CreateRenderer(api, viewport);
-    if (!renderer)
+    if (!renderer || !SetWindowSubclass(viewport, ViewportProc, 1, reinterpret_cast<DWORD_PTR>(this)))
     {
         DestroyWindow(viewport);
         return false;
@@ -617,12 +620,60 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
     return true;
 }
 
+LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wParam,
+    LPARAM lParam, UINT_PTR subclass, DWORD_PTR data)
+{
+    auto& app = *reinterpret_cast<Application*>(data);
+    if (message == WM_NCHITTEST)
+        return HTCLIENT;
+    const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    if (message == WM_LBUTTONDOWN)
+    {
+        const float x = 2.0f * cursor.x / ViewportWidth - 1.0f - app.m_meshPosition[0] / 100.0f;
+        const float y = 1.0f - 2.0f * cursor.y / ViewportHeight - app.m_meshPosition[1] / 100.0f;
+        // The preview triangle's vertices have clockwise winding in clip space.
+        for (size_t index = 0; index < 3; ++index)
+        {
+            const auto& a = PreviewTriangle[index].position;
+            const auto& b = PreviewTriangle[(index + 1) % 3].position;
+            if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0.0f)
+                return 0;
+        }
+        app.m_meshSelected = true;
+        SendMessageW(app.m_sceneList, LB_SETCURSEL, 1, 0);
+        app.ShowInspectorSelection();
+        app.m_dragStart = cursor;
+        app.m_dragPosition = app.m_meshPosition;
+        SetCapture(window);
+        return 0;
+    }
+    if ((message == WM_MOUSEMOVE || message == WM_LBUTTONUP) && GetCapture() == window)
+    {
+        const int dx = static_cast<int>(std::lround(200.0 * (cursor.x - app.m_dragStart.x) / ViewportWidth));
+        const int dy = static_cast<int>(std::lround(200.0 * (app.m_dragStart.y - cursor.y) / ViewportHeight));
+        const std::array position{
+            std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
+            std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};
+        if (position != app.m_meshPosition)
+        {
+            app.m_meshPosition = position;
+            app.ShowInspectorSelection();
+        }
+        if (message == WM_LBUTTONUP)
+            ReleaseCapture();
+        return 0;
+    }
+    if (message == WM_NCDESTROY)
+        RemoveWindowSubclass(window, ViewportProc, subclass);
+    return DefSubclassProc(window, message, wParam, lParam);
+}
+
 void Application::Show(int showCommand) const
 {
     ShowWindow(m_window, showCommand);
 }
 
-bool Application::IsMinimized() const
+bool Application::IsEditorMinimized() const
 {
     return IsIconic(m_window) != FALSE;
 }

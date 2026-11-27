@@ -82,8 +82,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-template<typename IsMinimized, typename RenderFrame>
-int RunFrames(IsMinimized isMinimized, RenderFrame renderFrame)
+template<typename IsEditorMinimized, typename RenderFrame>
+int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame)
 {
     while (true)
     {
@@ -156,7 +156,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             return editor.Render(updateBackground(0.0f)) && editor.TestPreviewControls() ? 0 : 1;
 
         editor.Show(showCommand);
-        return RunFrames([&] { return editor.IsMinimized(); },
+        return RunFrames([&] { return editor.IsEditorMinimized(); },
             [&] { return editor.Render(updateBackground(editor.ElapsedSeconds())); });
     }
 
