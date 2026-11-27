@@ -4,6 +4,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
+#include <optional>
 
 namespace Hiro
 {
@@ -41,6 +43,16 @@ private:
     void RefreshConsole();
     void ReadInspectorValues();
     void ShowInspectorSelection();
+    struct SceneEdit
+    {
+        std::array<int, 3> tint;
+        std::array<int, 2> position;
+        bool operator==(const SceneEdit&) const = default;
+    };
+    SceneEdit CurrentSceneEdit() const;
+    void RecordSceneEdit(SceneEdit previous);
+    void RestoreSceneEdit(bool redo);
+    void UpdateEditMenu() const;
     bool SelectGraphicsApi(GraphicsApi api);
     void HandleCommand(UINT command);
     void UpdateTransport() const;
@@ -58,6 +70,10 @@ private:
     HWND m_inspectorTitle = nullptr;
     HWND m_inspectorReset = nullptr;
     bool m_meshSelected = false;
+    std::deque<SceneEdit> m_undo;
+    std::deque<SceneEdit> m_redo;
+    std::optional<SceneEdit> m_sliderEdit;
+    std::optional<SceneEdit> m_dragEdit;
     POINT m_dragStart{};
     std::array<int, 2> m_dragPosition{};
     std::filesystem::path m_assetFolder;
@@ -69,6 +85,7 @@ private:
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     HMENU m_fileMenu = nullptr;
+    HMENU m_editMenu = nullptr;
     HMENU m_graphicsMenu = nullptr;
     HINSTANCE m_instance = nullptr;
     std::unique_ptr<RenderBackend> m_renderer;

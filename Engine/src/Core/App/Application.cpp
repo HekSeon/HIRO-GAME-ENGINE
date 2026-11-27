@@ -31,7 +31,8 @@ constexpr std::array<const wchar_t*, 2> PositionAxes{L"X", L"Y"};
 enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
-    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject
+    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
+    UndoScene, RedoScene
 };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
@@ -120,6 +121,9 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
     AppendMenuW(graphics, MF_STRING, SelectDx12, L"DirectX 12");
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo");
+    AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settingsMenu), L"Engine Settings");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(edit), L"&Edit");
@@ -132,6 +136,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     }
     m_graphicsMenu = graphics;
     m_fileMenu = file;
+    m_editMenu = edit;
 
     constexpr int buttonWidth = 76;
     constexpr int buttonSpacing = 6;
@@ -258,6 +263,11 @@ void Application::ChooseProject(bool create)
     m_projectPath = path;
     m_savedSettings = settings;
     m_assetFolder.clear();
+    m_undo.clear();
+    m_redo.clear();
+    m_sliderEdit.reset();
+    m_dragEdit.reset();
+    UpdateEditMenu();
     m_backgroundTint = settings.backgroundTint;
     m_meshPosition = settings.meshPosition;
     ShowInspectorSelection();
@@ -587,6 +597,44 @@ void Application::ReadInspectorValues()
     }
 }
 
+Application::SceneEdit Application::CurrentSceneEdit() const
+{
+    return {m_backgroundTint, m_meshPosition};
+}
+
+void Application::UpdateEditMenu() const
+{
+    EnableMenuItem(m_editMenu, UndoScene, MF_BYCOMMAND | (m_undo.empty() ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(m_editMenu, RedoScene, MF_BYCOMMAND | (m_redo.empty() ? MF_GRAYED : MF_ENABLED));
+}
+
+void Application::RecordSceneEdit(SceneEdit previous)
+{
+    if (previous == CurrentSceneEdit())
+        return;
+    constexpr size_t historyLimit = 100;
+    if (m_undo.size() == historyLimit)
+        m_undo.pop_front();
+    m_undo.push_back(previous);
+    m_redo.clear();
+    UpdateEditMenu();
+}
+
+void Application::RestoreSceneEdit(bool redo)
+{
+    auto& source = redo ? m_redo : m_undo;
+    auto& destination = redo ? m_undo : m_redo;
+    if (source.empty())
+        return;
+    destination.push_back(CurrentSceneEdit());
+    const auto edit = source.back();
+    source.pop_back();
+    m_backgroundTint = edit.tint;
+    m_meshPosition = edit.position;
+    ShowInspectorSelection();
+    UpdateEditMenu();
+}
+
 bool Application::SelectGraphicsApi(GraphicsApi api)
 {
     if (m_renderer && m_api == api)
@@ -645,7 +693,15 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         app.m_dragStart = cursor;
         app.m_dragPosition = app.m_meshPosition;
         SetCapture(window);
+        if (GetCapture() == window)
+            app.m_dragEdit = app.CurrentSceneEdit();
         return 0;
+    }
+    // Capture loss also ends a gesture, including interruption by another window.
+    if (message == WM_CAPTURECHANGED && app.m_dragEdit)
+    {
+        app.RecordSceneEdit(*app.m_dragEdit);
+        app.m_dragEdit.reset();
     }
     if ((message == WM_MOUSEMOVE || message == WM_LBUTTONUP) && GetCapture() == window)
     {
@@ -784,11 +840,19 @@ void Application::HandleCommand(UINT command)
             SaveCurrentProject();
         return;
     case ResetInspector:
+    {
+        const auto previous = CurrentSceneEdit();
         if (m_meshSelected)
             m_meshPosition.fill(0);
         else
             m_backgroundTint.fill(DefaultTintPercent);
         ShowInspectorSelection();
+        RecordSceneEdit(previous);
+        return;
+    }
+    case UndoScene:
+    case RedoScene:
+        RestoreSceneEdit(command == RedoScene);
         return;
     default:
         return;
@@ -844,7 +908,18 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                     app->HandleCommand(LOWORD(wParam));
             }
             else if (lParam != 0)
+            {
+                const auto previous = app->CurrentSceneEdit();
+                const auto action = LOWORD(wParam);
+                if (action == TB_THUMBTRACK && !app->m_sliderEdit)
+                    app->m_sliderEdit = previous;
                 app->ReadInspectorValues();
+                if (action != TB_THUMBTRACK)
+                {
+                    app->RecordSceneEdit(app->m_sliderEdit.value_or(previous));
+                    app->m_sliderEdit.reset();
+                }
+            }
         }
         return 0;
     }
