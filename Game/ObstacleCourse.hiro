@@ -1,0 +1,12 @@
+hiro=1
+renderer=dx12
+background_tint=50,65,60
+mesh_position=-48,0
+mesh_scale=25
+mesh_rotation=0
+quad=-28,0,25,0
+quad=5,0,30,0
+mesh_tints=16777215,5013247,12713832
+player_mesh=0
+obstacle_mask=2
+goal_mesh=2

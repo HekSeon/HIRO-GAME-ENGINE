@@ -1,0 +1,26 @@
+# Hiro
+
+Hiro is a Windows game engine prototype with a scene editor, DirectX 11 and 12 rendering, and native C++ and managed C# gameplay.
+
+## Build and install
+
+From an x64 Visual Studio developer shell with the Windows SDK and the x64 .NET 10 SDK installed:
+
+```powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release
+cmake --install build --config Release --prefix out/hiro
+```
+
+A Release installation uses the Microsoft Visual C++ runtime. With C# enabled, it also requires the x64 .NET 10 runtime. Configure with `-DHIRO_ENABLE_CSHARP=OFF` to build without .NET.
+
+## Play the obstacle course
+
+From the installation folder:
+
+```powershell
+.\HIROEngine.exe --project Projects/ObstacleCourse.hiro
+.\HIROEngine.exe --editor --project Projects/ObstacleCourse.hiro
+```
+
+Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` to override the sample's DirectX 12 setting.

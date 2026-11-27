@@ -45,3 +45,11 @@ add_custom_target(HiroManagedGame
     VERBATIM
 )
 add_dependencies(${PROJECT_NAME} HiroManagedGame)
+
+install(FILES "${DOTNET_HOST_NATIVE}/nethost.dll" DESTINATION .)
+install(FILES
+    "${managed_output}/Hiro.Game.dll"
+    "${managed_output}/Hiro.Game.deps.json"
+    "${managed_output}/Hiro.Game.runtimeconfig.json"
+    DESTINATION Managed
+)
