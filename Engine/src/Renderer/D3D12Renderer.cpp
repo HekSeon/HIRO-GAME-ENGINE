@@ -89,7 +89,7 @@ bool D3D12Renderer::CreatePreviewPipeline()
     ComPtr<ID3DBlob> vertex, pixel, signature;
     D3D12_ROOT_PARAMETER transform{};
     transform.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    transform.Constants.Num32BitValues = 4;
+    transform.Constants.Num32BitValues = 8;
     transform.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     D3D12_ROOT_SIGNATURE_DESC root{};
     root.NumParameters = 1;
@@ -183,8 +183,9 @@ bool D3D12Renderer::Render(const SceneFrame& frame)
     m_commands->IASetVertexBuffers(0, 1, &m_vertexView);
     for (const auto& mesh : frame.meshes)
     {
-        const float position[4]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation};
-        m_commands->SetGraphicsRoot32BitConstants(0, 4, position, 0);
+        const float properties[8]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation,
+            mesh.tint[0], mesh.tint[1], mesh.tint[2], 0.0f};
+        m_commands->SetGraphicsRoot32BitConstants(0, 8, properties, 0);
         const auto range = GetMeshRange(mesh.shape);
         m_commands->DrawInstanced(range.count, 1, range.first, 0);
     }

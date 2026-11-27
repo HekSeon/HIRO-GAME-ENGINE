@@ -200,7 +200,8 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     {
         return renderer->Render(Hiro::BuildSceneFrame(
             updateBackground(elapsedSeconds), options.project.backgroundTint,
-            options.project.meshPosition, options.project.meshScale, options.project.meshRotation,
+            {options.project.meshPosition, options.project.meshScale, options.project.meshRotation,
+                Hiro::MeshShape::Triangle, options.project.meshTint},
             options.project.extraMeshes));
     };
 

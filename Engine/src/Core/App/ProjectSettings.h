@@ -21,6 +21,7 @@ struct MeshSettings
     int scale = DefaultMeshScale;
     int rotation = 0;
     MeshShape shape = MeshShape::Triangle;
+    COLORREF tint = RGB(255, 255, 255);
     bool operator==(const MeshSettings&) const = default;
 };
 
@@ -32,6 +33,7 @@ struct ProjectSettings
     int meshScale = DefaultMeshScale;
     int meshRotation = 0;
     std::vector<MeshSettings> extraMeshes;
+    COLORREF meshTint = RGB(255, 255, 255);
     bool operator==(const ProjectSettings&) const = default;
 };
 
@@ -39,6 +41,6 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings);
 bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting = true);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
-    const std::array<int, 2>& position, int scale, int rotation,
+    const MeshSettings& primary,
     const std::vector<MeshSettings>& extraMeshes);
 }

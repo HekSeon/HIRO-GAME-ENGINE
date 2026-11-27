@@ -16,6 +16,7 @@ struct MeshDraw
     float meshScale = 1.0f;
     float meshRotation = 0.0f;
     MeshShape shape = MeshShape::Triangle;
+    std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
 };
 struct SceneFrame
 {

@@ -79,6 +79,7 @@ private:
     HWND m_sceneList = nullptr;
     HWND m_inspectorTitle = nullptr;
     HWND m_inspectorReset = nullptr;
+    HWND m_inspectorTint = nullptr;
     size_t m_sceneSelection = 0;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;

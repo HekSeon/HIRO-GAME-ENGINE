@@ -67,10 +67,12 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view rotationKey = "mesh_rotation=";
     constexpr std::string_view extraKey = "mesh=";
     constexpr std::string_view quadKey = "quad=";
+    constexpr std::string_view tintListKey = "mesh_tints=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
     bool hasRotation = false;
+    std::string tintList;
     std::string line;
     while (std::getline(file, line))
     {
@@ -99,6 +101,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.meshRotation = rotation[0];
             hasRotation = true;
         }
+        else if (field.starts_with(tintListKey) && tintList.empty() && field.size() > tintListKey.size())
+            tintList = field.substr(tintListKey.size());
         else if ((field.starts_with(extraKey) || field.starts_with(quadKey)) &&
             loaded.extraMeshes.size() < MaxSceneMeshes - 1)
         {
@@ -117,6 +121,25 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     }
     if (!file.eof() || file.bad())
         return false;
+
+    // Colors are optional and follow draw order, including the original triangle.
+    if (!tintList.empty())
+    {
+        std::string_view remaining(tintList);
+        for (size_t index = 0; index <= loaded.extraMeshes.size(); ++index)
+        {
+            const auto separator = remaining.find(',');
+            if ((separator == remaining.npos) != (index == loaded.extraMeshes.size()))
+                return false;
+            std::array<int, 1> value{};
+            if (!ParseComponents(remaining.substr(0, separator), value, 0, 0xFFFFFF))
+                return false;
+            auto& tint = index == 0 ? loaded.meshTint : loaded.extraMeshes[index - 1].tint;
+            tint = static_cast<COLORREF>(value[0]);
+            if (separator != remaining.npos)
+                remaining.remove_prefix(separator + 1);
+        }
+    }
 
     settings = loaded;
     return true;
@@ -141,6 +164,10 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     for (const auto& mesh : settings.extraMeshes)
         file << (mesh.shape == MeshShape::Quad ? "quad=" : "mesh=")
              << mesh.position[0] << ',' << mesh.position[1] << ',' << mesh.scale << ',' << mesh.rotation << '\n';
+    file << "mesh_tints=" << settings.meshTint;
+    for (const auto& mesh : settings.extraMeshes)
+        file << ',' << mesh.tint;
+    file << '\n';
     file.close();
     if (!file)
     {
@@ -171,16 +198,17 @@ ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint)
 }
 
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
-    const std::array<int, 2>& position, int scale, int rotation, const std::vector<MeshSettings>& extraMeshes)
+    const MeshSettings& primary, const std::vector<MeshSettings>& extraMeshes)
 {
     SceneFrame frame{ApplyBackgroundTint(color, tint)};
     frame.meshes.reserve(extraMeshes.size() + 1);
     const auto append = [&](const MeshSettings& mesh)
     {
         frame.meshes.push_back({{mesh.position[0] / 100.0f, mesh.position[1] / 100.0f},
-            mesh.scale / 100.0f, mesh.rotation * (std::numbers::pi_v<float> / 180.0f), mesh.shape});
+            mesh.scale / 100.0f, mesh.rotation * (std::numbers::pi_v<float> / 180.0f), mesh.shape,
+            {GetRValue(mesh.tint) / 255.0f, GetGValue(mesh.tint) / 255.0f, GetBValue(mesh.tint) / 255.0f}});
     };
-    append({position, scale, rotation});
+    append(primary);
     for (const auto& mesh : extraMeshes)
         append(mesh);
     return frame;

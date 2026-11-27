@@ -3,6 +3,7 @@ cbuffer SceneTransform : register(b0)
     float2 MeshPosition;
     float MeshScale;
     float MeshRotation;
+    float3 MeshTint;
 };
 
 struct VertexOutput
@@ -19,6 +20,6 @@ VertexOutput Main(float2 position : POSITION, float3 color : COLOR)
     float2 rotated = float2(cosine * position.x - sine * position.y,
         sine * position.x + cosine * position.y);
     output.position = float4(rotated * MeshScale + MeshPosition, 0.0, 1.0);
-    output.color = color;
+    output.color = color * MeshTint;
     return output;
 }

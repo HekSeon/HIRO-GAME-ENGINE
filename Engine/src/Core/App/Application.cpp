@@ -37,7 +37,14 @@ enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
-    UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad
+    UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
+    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet
+};
+
+struct TintPreset { const wchar_t* name; COLORREF color; };
+constexpr TintPreset TintPresets[]{
+    {L"Original", RGB(255, 255, 255)}, {L"Amber", RGB(255, 190, 76)},
+    {L"Mint", RGB(104, 255, 194)}, {L"Violet", RGB(193, 121, 255)}
 };
 
 bool HighContrastEnabled()
@@ -118,7 +125,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_projectPath = projectPath;
     m_savedSettings = settings;
     m_backgroundTint = settings.backgroundTint;
-    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation};
+    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
     m_extraMeshes = settings.extraMeshes;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
@@ -249,7 +256,8 @@ bool Application::HasUnsavedChanges() const
 {
     return m_savedSettings.graphicsApi != m_api || m_savedSettings.backgroundTint != m_backgroundTint ||
         m_savedSettings.meshPosition != m_primaryMesh.position || m_savedSettings.meshScale != m_primaryMesh.scale ||
-        m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes;
+        m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
+        m_savedSettings.meshTint != m_primaryMesh.tint;
 }
 
 void Application::UpdateProjectTitle()
@@ -264,7 +272,8 @@ void Application::UpdateProjectTitle()
 
 bool Application::SaveCurrentProject()
 {
-    const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale, m_primaryMesh.rotation, m_extraMeshes};
+    const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
+        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -336,6 +345,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.meshScale = m_primaryMesh.scale;
             settings.meshRotation = m_primaryMesh.rotation;
             settings.extraMeshes = m_extraMeshes;
+            settings.meshTint = m_primaryMesh.tint;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -370,7 +380,7 @@ void Application::ChooseProject(ProjectDialog action)
     m_dragEdit.reset();
     UpdateEditMenu();
     m_backgroundTint = settings.backgroundTint;
-    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation};
+    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
     m_extraMeshes = settings.extraMeshes;
     m_sceneSelection = 0;
     RefreshSceneList();
@@ -694,7 +704,9 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 26, InspectorWidth - 20, 23);
     m_inspectorReset = create(L"BUTTON", L"Reset Tint", BS_OWNERDRAW,
         inspectorLeft, panelTop + 295, InspectorWidth - 20, 28, ResetInspector);
-    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset)
+    m_inspectorTint = create(L"BUTTON", L"Color", BS_OWNERDRAW,
+        inspectorLeft, panelTop + 330, InspectorWidth - 20, 28, OpenTintMenu);
+    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset || !m_inspectorTint)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
@@ -740,6 +752,16 @@ void Application::RefreshSceneList()
 
 void Application::ShowInspectorSelection()
 {
+    ShowWindow(m_inspectorTint, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
+    if (m_sceneSelection != 0)
+    {
+        const auto tint = SelectedMesh().tint;
+        const wchar_t* name = L"Custom";
+        for (const auto& preset : TintPresets)
+            if (preset.color == tint)
+                name = preset.name;
+        SetWindowTextW(m_inspectorTint, std::format(L"Color: {}...", name).c_str());
+    }
     EnableMenuItem(m_editMenu, AddTriangle, MF_BYCOMMAND |
         (m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_editMenu, AddQuad, MF_BYCOMMAND |
@@ -970,7 +992,7 @@ bool Application::Render(const ClearColor& color)
     if (m_titleDirty != HasUnsavedChanges())
         UpdateProjectTitle();
     RefreshConsole();
-    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale, m_primaryMesh.rotation, m_extraMeshes));
+    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes));
 }
 
 bool Application::TestPreviewControls()
@@ -1078,7 +1100,7 @@ void Application::HandleCommand(UINT command)
         const auto previous = CurrentSceneEdit();
         if (m_sceneSelection != 0)
         {
-            SelectedMesh() = {{}, DefaultMeshScale, 0, SelectedMesh().shape};
+            SelectedMesh() = {{}, DefaultMeshScale, 0, SelectedMesh().shape, SelectedMesh().tint};
         }
         else
             m_backgroundTint.fill(DefaultTintPercent);
@@ -1092,6 +1114,41 @@ void Application::HandleCommand(UINT command)
             ReleaseCapture();
         RestoreSceneEdit(command == RedoScene);
         return;
+    case OpenTintMenu:
+    {
+        if (m_sceneSelection == 0)
+            return;
+        const HMENU menu = CreatePopupMenu();
+        if (!menu)
+            return;
+        for (UINT index = 0; index < std::size(TintPresets); ++index)
+        {
+            const auto& preset = TintPresets[index];
+            AppendMenuW(menu, MF_STRING | (preset.color == SelectedMesh().tint ? MF_CHECKED : MF_UNCHECKED),
+                TintOriginal + index, preset.name);
+        }
+        RECT anchor{};
+        GetWindowRect(m_inspectorTint, &anchor);
+        const UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
+            anchor.left, anchor.bottom, 0, m_window, nullptr);
+        DestroyMenu(menu);
+        if (choice != 0)
+            HandleCommand(choice);
+        return;
+    }
+    case TintOriginal:
+    case TintAmber:
+    case TintMint:
+    case TintViolet:
+    {
+        if (m_sceneSelection == 0)
+            return;
+        const auto previous = CurrentSceneEdit();
+        SelectedMesh().tint = TintPresets[command - TintOriginal].color;
+        ShowInspectorSelection();
+        RecordSceneEdit(previous);
+        return;
+    }
     case AddTriangle:
     case AddQuad:
     case RemoveTriangle:

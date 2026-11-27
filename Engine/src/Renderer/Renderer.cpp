@@ -59,7 +59,7 @@ bool D3D11Renderer::Initialize(HWND window)
     buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     const D3D11_SUBRESOURCE_DATA initial{PreviewVertices, 0, 0};
     D3D11_BUFFER_DESC transform{};
-    transform.ByteWidth = sizeof(float) * 4;
+    transform.ByteWidth = sizeof(float) * 8;
     transform.Usage = D3D11_USAGE_DEFAULT;
     transform.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     return CheckHResult("ID3D11Device::CreateVertexShader", device->CreateVertexShader(
@@ -92,8 +92,9 @@ bool D3D11Renderer::Render(const SceneFrame& frame)
     context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
     for (const auto& mesh : frame.meshes)
     {
-        const float position[4]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation};
-        context->UpdateSubresource(transform, 0, nullptr, position, 0, 0);
+        const float properties[8]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation,
+            mesh.tint[0], mesh.tint[1], mesh.tint[2], 0.0f};
+        context->UpdateSubresource(transform, 0, nullptr, properties, 0, 0);
         const auto range = GetMeshRange(mesh.shape);
         context->Draw(range.count, range.first);
     }
