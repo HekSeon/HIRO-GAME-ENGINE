@@ -32,6 +32,10 @@ private:
     void ShowNewScriptMenu();
     void CreateScript(bool managed);
     bool CreateConsolePanel();
+    void ChooseProject();
+    bool SaveCurrentProject();
+    bool ConfirmProjectChange();
+    void UpdateProjectControls();
     void RefreshConsole();
     void UpdateBackgroundTint();
     bool SelectGraphicsApi(GraphicsApi api);
@@ -53,6 +57,8 @@ private:
     std::array<HWND, 3> m_tintLabels{};
     std::array<int, 3> m_backgroundTint{};
     std::filesystem::path m_projectPath;
+    ProjectSettings m_savedSettings;
+    HMENU m_fileMenu = nullptr;
     HMENU m_graphicsMenu = nullptr;
     HINSTANCE m_instance = nullptr;
     std::unique_ptr<RenderBackend> m_renderer;

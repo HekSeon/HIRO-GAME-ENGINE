@@ -2,6 +2,7 @@
 #include "Core/Log.h"
 
 #include <commctrl.h>
+#include <commdlg.h>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -26,7 +27,7 @@ constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"}
 enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save,
-    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp
+    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open
 };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
@@ -65,6 +66,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
 {
     m_instance = instance;
     m_projectPath = projectPath;
+    m_savedSettings = settings;
     m_backgroundTint = settings.backgroundTint;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
@@ -105,7 +107,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
 
-    AppendMenuW(file, MF_STRING | (m_projectPath.empty() ? MF_GRAYED : MF_ENABLED), Save, L"&Save Project");
+    AppendMenuW(file, MF_STRING, Open, L"&Open Project...");
+    AppendMenuW(file, MF_STRING, Save, L"&Save Project");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
@@ -122,6 +125,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
     m_graphicsMenu = graphics;
+    m_fileMenu = file;
 
     constexpr int buttonWidth = 76;
     constexpr int buttonSpacing = 6;
@@ -148,10 +152,98 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         !SelectGraphicsApi(settings.graphicsApi))
         return false;
 
+    UpdateProjectControls();
     if (!m_projectPath.empty())
         LogInfo("Project loaded.");
     RefreshConsole();
     return true;
+}
+
+void Application::UpdateProjectControls()
+{
+    const bool hasProject = !m_projectPath.empty();
+    const std::wstring title = std::wstring(L"Hiro | ") +
+        (hasProject ? m_projectPath.filename().wstring() : L"Untitled");
+    SetWindowTextW(m_window, title.c_str());
+    EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
+    EnableWindow(GetDlgItem(m_window, RefreshAssetList), hasProject);
+    EnableWindow(GetDlgItem(m_window, NewScriptMenu), hasProject);
+}
+
+bool Application::SaveCurrentProject()
+{
+    const ProjectSettings settings{m_api, m_backgroundTint};
+    if (!SaveProject(m_projectPath, settings))
+    {
+        MessageBoxW(m_window, L"Could not save the project. See the console for details.",
+            L"Hiro", MB_OK | MB_ICONERROR);
+        return false;
+    }
+    m_savedSettings = settings;
+    LogInfo("Project saved.");
+    return true;
+}
+
+bool Application::ConfirmProjectChange()
+{
+    if (m_savedSettings.graphicsApi == m_api && m_savedSettings.backgroundTint == m_backgroundTint)
+        return true;
+    if (m_projectPath.empty())
+        return MessageBoxW(m_window, L"Discard the unsaved settings?", L"Hiro",
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
+
+    const int answer = MessageBoxW(m_window, L"Save changes to the current project?", L"Hiro",
+        MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3);
+    return answer == IDNO || (answer == IDYES && SaveCurrentProject());
+}
+
+void Application::ChooseProject()
+{
+    std::wstring filename(32768, L'\0');
+    const auto initialDirectory = m_projectPath.parent_path();
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = m_window;
+    dialog.lpstrFilter = L"Hiro Projects (*.hiro)\0*.hiro\0";
+    dialog.lpstrTitle = L"Open Hiro Project";
+    dialog.lpstrFile = filename.data();
+    dialog.lpstrInitialDir = initialDirectory.empty() ? nullptr : initialDirectory.c_str();
+    dialog.nMaxFile = static_cast<DWORD>(filename.size());
+    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&dialog))
+    {
+        if (const auto error = CommDlgExtendedError(); error != 0)
+            LogError(std::format("Could not open the project picker (0x{:08X}).", error).c_str());
+        return;
+    }
+
+    const std::filesystem::path path(filename.c_str());
+    ProjectSettings settings;
+    if (!LoadProject(path, settings))
+    {
+        LogError("Could not open the selected .hiro project.");
+        MessageBoxW(m_window, L"The selected .hiro project is invalid.", L"Hiro", MB_OK | MB_ICONERROR);
+        return;
+    }
+    if (path == m_projectPath || !ConfirmProjectChange())
+        return;
+
+    // Keep the old project and its viewport active until the new renderer is ready.
+    if (!SelectGraphicsApi(settings.graphicsApi))
+    {
+        LogError("Could not initialize graphics for the selected project.");
+        return;
+    }
+    m_projectPath = path;
+    m_savedSettings = settings;
+    m_assetFolder.clear();
+    for (size_t channel = 0; channel < m_tintSliders.size(); ++channel)
+        SendMessageW(m_tintSliders[channel], TBM_SETPOS, TRUE, settings.backgroundTint[channel]);
+    UpdateBackgroundTint();
+    HandleCommand(Stop);
+    UpdateProjectControls();
+    RefreshAssets();
+    LogInfo("Project opened.");
 }
 
 bool Application::CreateAssetsPanel()
@@ -177,8 +269,6 @@ bool Application::CreateAssetsPanel()
         LogError("Could not create the assets panel.");
         return false;
     }
-    EnableWindow(refresh, !m_projectPath.empty());
-    EnableWindow(newScript, !m_projectPath.empty());
     RefreshAssets();
     return true;
 }
@@ -589,16 +679,15 @@ void Application::HandleCommand(UINT command)
             LogError("Could not change the editor graphics API.");
         return;
     case Exit:
-        PostQuitMessage(0);
+        if (ConfirmProjectChange())
+            PostQuitMessage(0);
+        return;
+    case Open:
+        ChooseProject();
         return;
     case Save:
-        if (m_projectPath.empty())
-            return;
-        if (SaveProject(m_projectPath, {m_api, m_backgroundTint}))
-            LogInfo("Project saved.");
-        else
-            MessageBoxW(m_window, L"Could not save the project. See the console for details.",
-                L"Hiro", MB_OK | MB_ICONERROR);
+        if (!m_projectPath.empty())
+            SaveCurrentProject();
         return;
     case ResetTint:
         for (const HWND slider : m_tintSliders)
@@ -657,7 +746,9 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     }
     if (message == WM_CLOSE)
     {
-        PostQuitMessage(0);
+        const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (app)
+            app->HandleCommand(Exit);
         return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
