@@ -24,6 +24,7 @@ public:
     bool IsPlaying() const;
     std::array<float, 2> ResolveMovement(const std::array<float, 2>& current,
         const std::array<float, 2>& desired) const;
+    bool HasReachedGoal(const std::array<float, 2>& offset) const;
     bool TestPreviewControls();
 
 private:
@@ -60,6 +61,7 @@ private:
         std::vector<MeshSettings> extra;
         size_t player;
         std::uint32_t obstacles;
+        int goal;
         bool operator==(const SceneEdit&) const = default;
     };
     SceneEdit CurrentSceneEdit() const;
@@ -87,6 +89,7 @@ private:
     HWND m_inspectorTint = nullptr;
     HWND m_inspectorPlayer = nullptr;
     HWND m_inspectorObstacle = nullptr;
+    HWND m_inspectorGoal = nullptr;
     size_t m_sceneSelection = 0;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;
@@ -103,6 +106,7 @@ private:
     std::vector<MeshSettings> m_extraMeshes;
     size_t m_playerMesh = 0;
     std::uint32_t m_obstacles = 0;
+    int m_goalMesh = -1;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     HMENU m_fileMenu = nullptr;

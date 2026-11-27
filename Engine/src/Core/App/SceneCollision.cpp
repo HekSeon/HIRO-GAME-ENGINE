@@ -72,4 +72,19 @@ std::array<float, 2> ResolveSceneMovement(const SceneFrame& frame, size_t player
     }
     return offset;
 }
+
+bool ReachedSceneGoal(const SceneFrame& frame, size_t player, int goal, const std::array<float, 2>& offset)
+{
+    if (goal < 0 || static_cast<size_t>(goal) == player)
+        return false;
+    const auto body = MeshBounds(frame.meshes[player]);
+    const auto target = MeshBounds(frame.meshes[goal]);
+    for (size_t axis = 0; axis < offset.size(); ++axis)
+    {
+        if (body.high[axis] + offset[axis] <= target.low[axis] ||
+            body.low[axis] + offset[axis] >= target.high[axis])
+            return false;
+    }
+    return true;
+}
 }

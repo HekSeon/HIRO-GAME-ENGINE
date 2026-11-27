@@ -153,16 +153,25 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     };
     std::array<float, 2> offset{};
     float previousElapsed = 0.0f;
-    const auto updateMovement = [&](float elapsed, bool focused, const auto& resolve)
+    bool reachedGoal = false;
+    const auto updateMovement = [&](float elapsed, bool focused, const auto& resolve, const auto& atGoal)
     {
         if (elapsed == 0.0f || elapsed < previousElapsed)
+        {
             offset = {};
+            reachedGoal = false;
+        }
         const float delta = std::clamp(elapsed - previousElapsed, 0.0f, 0.05f);
         previousElapsed = elapsed;
-        if (focused && delta > 0.0f)
+        if (focused && delta > 0.0f && !reachedGoal)
         {
             const auto [horizontal, vertical] = Hiro::GameplayKeyboard.Direction();
             offset = resolve(offset, advanceMovement(offset, horizontal, vertical, delta));
+            if (atGoal(offset))
+            {
+                reachedGoal = true;
+                Hiro::LogInfo("Goal reached!");
+            }
         }
         return offset;
     };
@@ -201,7 +210,8 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             {
                 const float elapsed = editor.ElapsedSeconds();
                 const auto movement = updateMovement(elapsed, editor.IsPlaying(),
-                    [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); });
+                    [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); },
+                    [&](const auto& position) { return editor.HasReachedGoal(position); });
                 return editor.Render(updateBackground(elapsed), movement);
             }, &editor);
     }
@@ -271,7 +281,11 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
     {
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
-        return renderProject(elapsed.count(), updateMovement(elapsed.count(), true, resolve));
+        const auto movement = updateMovement(elapsed.count(), true, resolve, [&](const auto& position)
+        {
+            return Hiro::ReachedSceneGoal(collisionScene, options.project.playerMesh, options.project.goalMesh, position);
+        });
+        return renderProject(elapsed.count(), movement);
     });
     renderer.reset();
     if (IsWindow(window))

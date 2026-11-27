@@ -37,6 +37,7 @@ struct ProjectSettings
     COLORREF meshTint = RGB(255, 255, 255);
     size_t playerMesh = 0;
     std::uint32_t obstacleMask = 0;
+    int goalMesh = -1;
     bool operator==(const ProjectSettings&) const = default;
 };
 

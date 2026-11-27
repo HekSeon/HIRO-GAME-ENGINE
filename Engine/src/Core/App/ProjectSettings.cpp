@@ -70,12 +70,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view tintListKey = "mesh_tints=";
     constexpr std::string_view playerKey = "player_mesh=";
     constexpr std::string_view obstacleKey = "obstacle_mask=";
+    constexpr std::string_view goalKey = "goal_mesh=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
     bool hasRotation = false;
     bool hasPlayer = false;
     bool hasObstacles = false;
+    bool hasGoal = false;
     std::string tintList;
     std::string line;
     while (std::getline(file, line))
@@ -113,6 +115,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.playerMesh = static_cast<size_t>(player[0]);
             hasPlayer = true;
         }
+        else if (!hasGoal && field.starts_with(goalKey))
+        {
+            std::array<int, 1> goal{};
+            if (!ParseComponents(field.substr(goalKey.size()), goal, -1, static_cast<int>(MaxSceneMeshes - 1)))
+                return false;
+            loaded.goalMesh = goal[0];
+            hasGoal = true;
+        }
         else if (!hasObstacles && field.starts_with(obstacleKey))
         {
             const auto value = field.substr(obstacleKey.size());
@@ -143,6 +153,13 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     if (!file.eof() || file.bad() || loaded.playerMesh > loaded.extraMeshes.size() ||
         (static_cast<std::uint64_t>(loaded.obstacleMask) >> (loaded.extraMeshes.size() + 1)) != 0)
         return false;
+    if (loaded.goalMesh >= 0)
+    {
+        const auto goal = static_cast<size_t>(loaded.goalMesh);
+        if (goal > loaded.extraMeshes.size() || goal == loaded.playerMesh ||
+            (loaded.obstacleMask & (std::uint32_t{1} << goal)))
+            return false;
+    }
 
     // Colors are optional and follow draw order, including the original triangle.
     if (!tintList.empty())
@@ -189,7 +206,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     file << "mesh_tints=" << settings.meshTint;
     for (const auto& mesh : settings.extraMeshes)
         file << ',' << mesh.tint;
-    file << "\nplayer_mesh=" << settings.playerMesh << "\nobstacle_mask=" << settings.obstacleMask << '\n';
+    file << "\nplayer_mesh=" << settings.playerMesh << "\nobstacle_mask=" << settings.obstacleMask
+         << "\ngoal_mesh=" << settings.goalMesh << '\n';
     file.close();
     if (!file)
     {

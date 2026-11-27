@@ -40,7 +40,7 @@ enum Command : UINT
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
-    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle
+    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -131,6 +131,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_extraMeshes = settings.extraMeshes;
     m_playerMesh = settings.playerMesh;
     m_obstacles = settings.obstacleMask;
+    m_goalMesh = settings.goalMesh;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -262,7 +263,7 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.meshPosition != m_primaryMesh.position || m_savedSettings.meshScale != m_primaryMesh.scale ||
         m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
         m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
-        m_savedSettings.obstacleMask != m_obstacles;
+        m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh;
 }
 
 void Application::UpdateProjectTitle()
@@ -278,7 +279,7 @@ void Application::UpdateProjectTitle()
 bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
-        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles};
+        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -353,6 +354,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.meshTint = m_primaryMesh.tint;
             settings.playerMesh = m_playerMesh;
             settings.obstacleMask = m_obstacles;
+            settings.goalMesh = m_goalMesh;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -391,6 +393,7 @@ void Application::ChooseProject(ProjectDialog action)
     m_extraMeshes = settings.extraMeshes;
     m_playerMesh = settings.playerMesh;
     m_obstacles = settings.obstacleMask;
+    m_goalMesh = settings.goalMesh;
     m_sceneSelection = 0;
     RefreshSceneList();
     ShowInspectorSelection();
@@ -719,8 +722,10 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 365, InspectorWidth - 20, 28, SetPlayerMesh);
     m_inspectorObstacle = create(L"BUTTON", L"Obstacle: Off", BS_OWNERDRAW,
         inspectorLeft, panelTop + 400, InspectorWidth - 20, 28, ToggleObstacle);
+    m_inspectorGoal = create(L"BUTTON", L"Set as Goal", BS_OWNERDRAW,
+        inspectorLeft, panelTop + 435, InspectorWidth - 20, 28, ToggleGoal);
     if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
-        !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle)
+        !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
@@ -767,13 +772,17 @@ void Application::RefreshSceneList()
 void Application::ShowInspectorSelection()
 {
     ShowWindow(m_inspectorObstacle, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
+    ShowWindow(m_inspectorGoal, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     if (m_sceneSelection != 0)
     {
         const bool solid = (m_obstacles & (std::uint32_t{1} << (m_sceneSelection - 1))) != 0;
         SetWindowTextW(m_inspectorObstacle, solid ? L"Obstacle: On" : L"Obstacle: Off");
+        SetWindowTextW(m_inspectorGoal, m_goalMesh == static_cast<int>(m_sceneSelection - 1) ?
+            L"Clear Goal" : L"Set as Goal");
     }
     ShowWindow(m_inspectorPlayer, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     const bool playerSelected = m_sceneSelection == m_playerMesh + 1;
+    EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && !playerSelected && m_playback == Playback::Stopped);
     SetWindowTextW(m_inspectorPlayer, playerSelected ? L"Player Mesh" : L"Set as Player");
     EnableWindow(m_inspectorPlayer, !playerSelected && m_playback == Playback::Stopped);
     ShowWindow(m_inspectorTint, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
@@ -836,7 +845,7 @@ void Application::ReadInspectorValues()
 
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
-    return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh, m_obstacles};
+    return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh, m_obstacles, m_goalMesh};
 }
 
 void Application::UpdateEditMenu() const
@@ -871,6 +880,7 @@ void Application::RestoreSceneEdit(bool redo)
     m_extraMeshes = edit.extra;
     m_playerMesh = edit.player;
     m_obstacles = edit.obstacles;
+    m_goalMesh = edit.goal;
     RefreshSceneList();
     ShowInspectorSelection();
     UpdateEditMenu();
@@ -1040,6 +1050,13 @@ std::array<float, 2> Application::ResolveMovement(const std::array<float, 2>& cu
     return ResolveSceneMovement(frame, m_playerMesh, m_obstacles, current, desired);
 }
 
+bool Application::HasReachedGoal(const std::array<float, 2>& offset) const
+{
+    if (m_goalMesh < 0)
+        return false;
+    return ReachedSceneGoal(BuildSceneFrame({}, m_backgroundTint, m_primaryMesh, m_extraMeshes),
+        m_playerMesh, m_goalMesh, offset);
+}
 bool Application::TestPreviewControls()
 {
     LogError("Editor console smoke test.");
@@ -1204,6 +1221,8 @@ void Application::HandleCommand(UINT command)
             return;
         const auto previous = CurrentSceneEdit();
         m_playerMesh = m_sceneSelection - 1;
+        if (m_goalMesh == static_cast<int>(m_playerMesh))
+            m_goalMesh = -1;
         ShowInspectorSelection();
         RecordSceneEdit(previous);
         return;
@@ -1214,6 +1233,20 @@ void Application::HandleCommand(UINT command)
             return;
         const auto previous = CurrentSceneEdit();
         m_obstacles ^= std::uint32_t{1} << (m_sceneSelection - 1);
+        if (m_goalMesh == static_cast<int>(m_sceneSelection - 1))
+            m_goalMesh = -1;
+        ShowInspectorSelection();
+        RecordSceneEdit(previous);
+        return;
+    }
+    case ToggleGoal:
+    {
+        if (m_sceneSelection == 0 || m_sceneSelection == m_playerMesh + 1 || m_playback != Playback::Stopped)
+            return;
+        const auto previous = CurrentSceneEdit();
+        const auto target = static_cast<int>(m_sceneSelection - 1);
+        m_goalMesh = m_goalMesh == target ? -1 : target;
+        m_obstacles &= ~(std::uint32_t{1} << target);
         ShowInspectorSelection();
         RecordSceneEdit(previous);
         return;
@@ -1240,6 +1273,12 @@ void Application::HandleCommand(UINT command)
                 m_playerMesh = 0;
             else if (m_playerMesh > removed)
                 --m_playerMesh;
+            if (m_goalMesh == static_cast<int>(removed))
+                m_goalMesh = -1;
+            else if (m_goalMesh > static_cast<int>(removed))
+                --m_goalMesh;
+            if (m_goalMesh == static_cast<int>(m_playerMesh))
+                m_goalMesh = -1;
             m_extraMeshes.erase(m_extraMeshes.begin() + (m_sceneSelection - 2));
             --m_sceneSelection;
         }
@@ -1258,6 +1297,9 @@ void Application::UpdateTransport() const
 {
     if (m_inspectorPlayer)
         EnableWindow(m_inspectorPlayer, m_sceneSelection != m_playerMesh + 1 && m_playback == Playback::Stopped);
+    if (m_inspectorGoal)
+        EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && m_sceneSelection != m_playerMesh + 1 &&
+            m_playback == Playback::Stopped);
     EnableWindow(m_play, m_playback != Playback::Playing);
     EnableWindow(m_pause, m_playback == Playback::Playing);
     EnableWindow(m_stop, m_playback != Playback::Stopped);
