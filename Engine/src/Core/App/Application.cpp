@@ -72,7 +72,7 @@ enum Command : UINT
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
-    ToggleViewportGrid, ToggleViewportSnap
+    ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -265,6 +265,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING, FocusConsole, L"&Console");
     AppendMenuW(window, MF_STRING | MF_CHECKED, ToggleViewportGrid, L"Viewport &Grid");
     AppendMenuW(window, MF_STRING, ToggleViewportSnap, L"&Snap to Grid");
+    AppendMenuW(window, MF_STRING, ResetViewportCamera, L"Reset Camera View");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
     if (!SetMenu(m_window, menu))
     {
@@ -367,7 +368,7 @@ void Application::LayoutEditor()
     if (client.right < SceneWidth + InspectorWidth || client.bottom <= ToolbarHeight + ConsoleHeight)
         return;
 
-    if (m_dragEdit)
+    if (m_dragEdit || m_cameraPanOrigin)
         ReleaseCapture();
     const int clientWidth = client.right;
     const int horizontal = clientWidth - EditorWidth;
@@ -1853,7 +1854,7 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
 
 bool Application::ZoomViewportAt(POINT screenPoint, int wheelDelta)
 {
-    if (IsPreviewActive() || m_dragEdit || !m_viewport)
+    if (IsPreviewActive() || m_dragEdit || m_cameraPanOrigin || !m_viewport)
         return false;
     ScreenToClient(m_viewport, &screenPoint);
     RECT bounds{};
@@ -1889,6 +1890,54 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
     if (message == WM_MOUSEWHEEL && app.ZoomViewportAt(cursor, GET_WHEEL_DELTA_WPARAM(wParam)))
         return 0;
+    if (message == WM_MBUTTONDOWN && !app.IsPreviewActive() && !app.m_dragEdit && !GetCapture())
+    {
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+        const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
+        if (PtInRect(&scene, cursor))
+        {
+            SetCapture(window);
+            if (GetCapture() == window)
+            {
+                app.m_dragStart = cursor;
+                app.m_cameraPanOrigin = app.m_camera.position;
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+            }
+            return 0;
+        }
+    }
+    if (app.m_cameraPanOrigin)
+    {
+        if (message == WM_CAPTURECHANGED)
+            app.m_cameraPanOrigin.reset();
+        else if (message == WM_MOUSEMOVE || message == WM_MBUTTONUP)
+        {
+            RECT bounds{};
+            GetClientRect(window, &bounds);
+            const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
+            if (scene.right > scene.left && scene.bottom > scene.top)
+            {
+                const float zoom = app.m_camera.Zoom();
+                const auto origin = *app.m_cameraPanOrigin;
+                const auto shift = [zoom](int pixels, int extent)
+                {
+                    return static_cast<int>(std::lround(200.0 * pixels / extent / zoom));
+                };
+                app.m_camera.position = {
+                    std::clamp(origin[0] + shift(app.m_dragStart.x - cursor.x, scene.right - scene.left),
+                        -Camera2D::CenterLimit, Camera2D::CenterLimit),
+                    std::clamp(origin[1] + shift(cursor.y - app.m_dragStart.y, scene.bottom - scene.top),
+                        -Camera2D::CenterLimit, Camera2D::CenterLimit)};
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+            }
+            if (message == WM_MBUTTONUP)
+                ReleaseCapture();
+            return 0;
+        }
+        else if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP)
+            return 0;
+    }
     if (message == WM_LBUTTONDOWN)
     {
         if (app.m_playback != Playback::Stopped)
@@ -2041,6 +2090,13 @@ void Application::StartReloadedPreview()
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (m_cameraPanOrigin && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
+    {
+        m_camera.position = *m_cameraPanOrigin;
+        ReleaseCapture();
+        UpdateProjectControls();
+        return true;
+    }
     if (message.message == WM_MOUSEWHEEL && ZoomViewportAt(
         {GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam)}, GET_WHEEL_DELTA_WPARAM(message.wParam)))
         return true;
@@ -2266,6 +2322,8 @@ void Application::HandleCommand(UINT command)
     case Play:
         if (m_playback != Playback::Playing)
         {
+            if (m_cameraPanOrigin)
+                ReleaseCapture();
             ReadPlayerFields();
             if (m_playback == Playback::Stopped && !PrepareEditorPlay())
                 return;
@@ -2352,6 +2410,15 @@ void Application::HandleCommand(UINT command)
         m_snapToViewportGrid = !m_snapToViewportGrid;
         CheckMenuItem(GetMenu(m_window), ToggleViewportSnap, MF_BYCOMMAND |
             (m_snapToViewportGrid ? MF_CHECKED : MF_UNCHECKED));
+        return;
+    case ResetViewportCamera:
+        if (!IsPreviewActive())
+        {
+            if (m_cameraPanOrigin)
+                ReleaseCapture();
+            m_camera = {};
+            UpdateProjectControls();
+        }
         return;
     case ClearConsole:
         ClearLogHistory();
