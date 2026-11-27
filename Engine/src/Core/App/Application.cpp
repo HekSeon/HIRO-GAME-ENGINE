@@ -26,7 +26,7 @@ constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"}
 enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save,
-    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript
+    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp
 };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
@@ -157,8 +157,11 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
 bool Application::CreateAssetsPanel()
 {
     constexpr int top = ToolbarHeight + ViewportHeight;
-    const HWND label = CreateWindowExW(0, L"STATIC", L"Assets", WS_CHILD | WS_VISIBLE,
-        10, top + 4, 120, 21, m_window, nullptr, m_instance, nullptr);
+    m_assetLocation = CreateWindowExW(0, L"STATIC", L"Assets", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS,
+        10, top + 4, AssetsWidth - 242, 21, m_window, nullptr, m_instance, nullptr);
+    m_assetUp = CreateWindowExW(0, L"BUTTON", L"Up", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        AssetsWidth - 224, top + 2, 44, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetUp)), m_instance, nullptr);
     const HWND refresh = CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         AssetsWidth - 80, top + 2, 70, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(RefreshAssetList)), m_instance, nullptr);
@@ -166,9 +169,10 @@ bool Application::CreateAssetsPanel()
         AssetsWidth - 174, top + 2, 88, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(NewScriptMenu)), m_instance, nullptr);
     m_assets = CreateWindowExW(0, L"LISTBOX", nullptr,
-        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
-        10, top + 25, AssetsWidth - 20, ConsoleHeight - 32, m_window, nullptr, m_instance, nullptr);
-    if (!label || !refresh || !newScript || !m_assets)
+        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
+        10, top + 25, AssetsWidth - 20, ConsoleHeight - 32, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetList)), m_instance, nullptr);
+    if (!m_assetLocation || !m_assetUp || !refresh || !newScript || !m_assets)
     {
         LogError("Could not create the assets panel.");
         return false;
@@ -181,7 +185,38 @@ bool Application::CreateAssetsPanel()
 
 std::filesystem::path Application::AssetDirectory() const
 {
-    return m_projectPath.parent_path() / L"Assets";
+    const auto root = m_projectPath.parent_path() / L"Assets";
+    return m_assetFolder.empty() ? root : root / m_assetFolder;
+}
+
+void Application::OpenSelectedAssetFolder()
+{
+    const auto selected = SendMessageW(m_assets, LB_GETCURSEL, 0, 0);
+    if (selected == LB_ERR)
+        return;
+    const auto length = SendMessageW(m_assets, LB_GETTEXTLEN, selected, 0);
+    if (length <= 1)
+        return;
+
+    std::wstring name(static_cast<size_t>(length) + 1, L'\0');
+    if (SendMessageW(m_assets, LB_GETTEXT, selected, reinterpret_cast<LPARAM>(name.data())) != length)
+        return;
+    name.resize(static_cast<size_t>(length));
+    if (!name.ends_with(L'/'))
+        return;
+    name.pop_back();
+
+    // A junction or symlink may point outside this project's Assets directory.
+    const DWORD attributes = GetFileAttributesW((AssetDirectory() / name).c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    {
+        LogError("Could not open the selected asset folder.");
+        RefreshAssets();
+        return;
+    }
+    m_assetFolder /= name;
+    RefreshAssets();
 }
 
 void Application::ShowNewScriptMenu()
@@ -261,6 +296,12 @@ void Application::CreateScript(bool managed)
 
 void Application::RefreshAssets()
 {
+    auto location = std::filesystem::path(L"Assets");
+    if (!m_assetFolder.empty())
+        location /= m_assetFolder;
+    SetWindowTextW(m_assetLocation, location.generic_wstring().c_str());
+    EnableWindow(m_assetUp, !m_assetFolder.empty());
+
     std::vector<std::wstring> entries;
     if (m_projectPath.empty())
         entries.emplace_back(L"Open a .hiro project to browse assets.");
@@ -513,6 +554,10 @@ void Application::HandleCommand(UINT command)
     case RefreshAssetList:
         RefreshAssets();
         return;
+    case AssetUp:
+        m_assetFolder = m_assetFolder.parent_path();
+        RefreshAssets();
+        return;
     case NewScriptMenu:
         ShowNewScriptMenu();
         return;
@@ -596,7 +641,15 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         if (app)
         {
             if (message == WM_COMMAND)
-                app->HandleCommand(LOWORD(wParam));
+            {
+                if (LOWORD(wParam) == AssetList)
+                {
+                    if (HIWORD(wParam) == LBN_DBLCLK)
+                        app->OpenSelectedAssetFolder();
+                }
+                else
+                    app->HandleCommand(LOWORD(wParam));
+            }
             else if (lParam != 0)
                 app->UpdateBackgroundTint();
         }

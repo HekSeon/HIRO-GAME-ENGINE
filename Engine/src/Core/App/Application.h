@@ -28,6 +28,7 @@ private:
     bool CreateAssetsPanel();
     void RefreshAssets();
     std::filesystem::path AssetDirectory() const;
+    void OpenSelectedAssetFolder();
     void ShowNewScriptMenu();
     void CreateScript(bool managed);
     bool CreateConsolePanel();
@@ -44,6 +45,9 @@ private:
     HWND m_stop = nullptr;
     HWND m_console = nullptr;
     HWND m_assets = nullptr;
+    HWND m_assetLocation = nullptr;
+    HWND m_assetUp = nullptr;
+    std::filesystem::path m_assetFolder;
     std::uint64_t m_logRevision = 0;
     std::array<HWND, 3> m_tintSliders{};
     std::array<HWND, 3> m_tintLabels{};
