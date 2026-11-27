@@ -182,7 +182,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         Hiro::GameplayKeyboard.Clear();
     };
     const auto updateMovement = [&](float elapsed, bool focused, float speed, bool platformer, [[maybe_unused]] bool managedPlayer,
-        const auto& resolve, const auto& atGoal)
+        const Hiro::PlayerControls& controls, const auto& resolve, const auto& atGoal)
     {
         if (elapsed == 0.0f || elapsed < previousElapsed)
         {
@@ -196,16 +196,23 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             if (platformer)
             {
                 // The engine owns contact detection; the assigned script supplies movement and jump velocities.
-                const bool jump = Hiro::GameplayKeyboard.JumpPressed();
+                const auto& keys = Hiro::GameplayKeyboard;
+                const auto& bindings = controls.keys;
+                const bool left = bindings[0] ? keys.IsDown(bindings[0]) : keys.IsDown(VK_LEFT) || keys.IsDown('A');
+                const bool right = bindings[1] ? keys.IsDown(bindings[1]) : keys.IsDown(VK_RIGHT) || keys.IsDown('D');
+                const bool jump = bindings[2] ? keys.IsDown(bindings[2]) : keys.JumpPressed();
+                const float direction = static_cast<float>(right) - static_cast<float>(left);
                 const std::array footProbe{offset[0], offset[1] - 0.001f};
                 const bool startJump = jump && !jumpHeld && resolve(offset, footProbe)[1] > footProbe[1];
+                // Jump height scales with the square of the initial speed.
+                const float jumpSpeed = startJump ? 1.65f * std::sqrt(controls.jumpHeightPercent / 100.0f) : 0.0f;
                 jumpHeld = jump;
 #ifdef HIRO_ENABLE_CSHARP
                 const auto step = managedPlayer ?
-                    managedGame.UpdatePlayer(horizontal, startJump, delta, speed, platformerVerticalSpeed) :
-                    Hiro::SamplePlatformer::UpdatePlayer(horizontal, startJump, delta, speed, platformerVerticalSpeed);
+                    managedGame.UpdatePlayer(direction, jumpSpeed, delta, speed, platformerVerticalSpeed) :
+                    Hiro::SamplePlatformer::UpdatePlayer(direction, jumpSpeed, delta, speed, platformerVerticalSpeed);
 #else
-                const auto step = Hiro::SamplePlatformer::UpdatePlayer(horizontal, startJump, delta, speed, platformerVerticalSpeed);
+                const auto step = Hiro::SamplePlatformer::UpdatePlayer(direction, jumpSpeed, delta, speed, platformerVerticalSpeed);
 #endif
                 const std::array desired{offset[0] + step.horizontalOffset, offset[1] + step.verticalSpeed * delta};
                 offset = resolve(offset, desired);
@@ -271,7 +278,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
                 }
                 const float elapsed = editor.ElapsedSeconds();
                 const auto movement = updateMovement(elapsed, editor.IsPlaying(), editor.PlayerSpeedMultiplier(),
-                    editor.IsPlatformer(), editor.UsesManagedPlayer(),
+                    editor.IsPlatformer(), editor.UsesManagedPlayer(), editor.PlatformerControls(),
                     [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); },
                     [&](const auto& position) { return editor.HasReachedGoal(position); });
                 editor.ShowGoalResult(reachedGoal);
@@ -367,7 +374,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         }
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
         const auto movement = updateMovement(elapsed.count(), true, options.project.playerSpeedPercent / 100.0f,
-            options.project.platformer, options.project.managedPlayer,
+            options.project.platformer, options.project.managedPlayer, options.project.playerControls,
             resolve, [&](const auto& position)
         {
             return Hiro::ReachedSceneGoal(collisionScene, options.project.playerMesh, options.project.goalMesh, position);

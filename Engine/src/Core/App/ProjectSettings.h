@@ -30,6 +30,19 @@ struct MeshSettings
     bool operator==(const MeshSettings&) const = default;
 };
 
+struct PlayerControls
+{
+    int jumpHeightPercent = 100;
+    std::array<int, 3> keys{};
+    bool operator==(const PlayerControls&) const = default;
+};
+
+inline bool IsPlayerKey(int key)
+{
+    return key == 0 || key == VK_SPACE || (key >= VK_LEFT && key <= VK_DOWN) ||
+        (key >= 'A' && key <= 'Z' && key != 'R') || (key >= '0' && key <= '9');
+}
+
 struct ProjectSettings
 {
     GraphicsApi graphicsApi = GraphicsApi::Direct3D11;
@@ -47,6 +60,7 @@ struct ProjectSettings
     Camera2D camera;
     bool platformer = false;
     bool managedPlayer = false;
+    PlayerControls playerControls;
     bool operator==(const ProjectSettings&) const = default;
 };
 

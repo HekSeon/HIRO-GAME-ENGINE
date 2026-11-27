@@ -120,6 +120,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.platformer = true;
         else if (field == "player_script=Assets/Player.cs")
             loaded.managedPlayer = true;
+        else if (field.starts_with("player_controls="))
+        {
+            std::array<int, 4> values{};
+            if (!ParseComponents(field.substr(std::string_view("player_controls=").size()), values, 0, 300) ||
+                values[0] < 25 || !IsPlayerKey(values[1]) || !IsPlayerKey(values[2]) || !IsPlayerKey(values[3]))
+                return false;
+            loaded.playerControls = {values[0], {values[1], values[2], values[3]}};
+        }
         else if (!hasScale && field.starts_with(scaleKey))
         {
             std::array<int, 1> scale{};
@@ -164,7 +172,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         else if (!hasSpeed && field.starts_with(speedKey))
         {
             std::array<int, 1> speed{};
-            if (!ParseComponents(field.substr(speedKey.size()), speed, 50, 150) || speed[0] % 50 != 0)
+            if (!ParseComponents(field.substr(speedKey.size()), speed, 25, 300))
                 return false;
             loaded.playerSpeedPercent = speed[0];
             hasSpeed = true;
@@ -284,6 +292,10 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
         file << "movement=platformer\n";
     if (settings.managedPlayer)
         file << "player_script=Assets/Player.cs\n";
+    if (settings.platformer)
+        file << "player_controls=" << settings.playerControls.jumpHeightPercent << ','
+             << settings.playerControls.keys[0] << ',' << settings.playerControls.keys[1] << ','
+             << settings.playerControls.keys[2] << '\n';
     // The first comma separates the mesh index from the UTF-8 name.
     const auto writeName = [&](size_t index, const std::wstring& name)
     {

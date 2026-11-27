@@ -22,10 +22,16 @@ public:
         }
         if (message.wParam >= m_keys.size())
             return false;
+        if ((message.wParam >= 'A' && message.wParam <= 'Z') ||
+            (message.wParam >= '0' && message.wParam <= '9'))
+        {
+            m_keys[message.wParam] = message.message == WM_KEYDOWN;
+            return true;
+        }
         switch (message.wParam)
         {
         case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN:
-        case 'A': case 'D': case 'W': case 'S': case VK_SPACE:
+        case VK_SPACE:
             m_keys[message.wParam] = message.message == WM_KEYDOWN;
             return true;
         default:
@@ -40,6 +46,7 @@ public:
     }
 
     bool JumpPressed() const { return m_keys[VK_UP] || m_keys['W'] || m_keys[VK_SPACE]; }
+    bool IsDown(int key) const { return m_keys[static_cast<size_t>(key)]; }
 
     bool TakeRestart()
     {

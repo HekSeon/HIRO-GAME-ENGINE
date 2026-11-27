@@ -8,5 +8,5 @@ struct PlayerStep
     float verticalSpeed;
 };
 
-PlayerStep UpdatePlayer(float horizontal, bool jump, float deltaSeconds, float speedMultiplier, float verticalSpeed);
+PlayerStep UpdatePlayer(float horizontal, float jumpSpeed, float deltaSeconds, float speedMultiplier, float verticalSpeed);
 }

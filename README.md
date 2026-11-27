@@ -35,7 +35,7 @@ Use the arrow keys to steer the triangle around the wall and reach the square on
 
 Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass it to `HIROEngine.exe --project`. Use **A/D** or **Left/Right** to move, **Space**, **W** or **Up** to jump, and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
 
-Select **Player** in Scene while stopped, then choose **Script: Player.cs** or **Script: Native Player** in Inspector. Save the project to keep the assignment. The bundled C# script is compiled into the gameplay assembly when Hiro builds. A build with C# disabled uses the native controller.
+While stopped, drag **Player.cs** or **Player.cpp** from Assets onto the Player row in Scene or into its Inspector. The Inspector shows the assigned script, speed and jump height as percentages, and separate move-left, move-right and jump bindings. Enter letters, digits, arrow names, Space, or **Auto** for the default keys. **R** is reserved for restart. Save the project to keep the assignment and values. The bundled scripts are compiled when Hiro builds. A build with C# disabled uses the native controller.
 
 Reaching the goal calls `Goal.cs` with the C# player selected or `Goal.cpp` with the native player selected. Hiro detects the overlap and stops gameplay after the first contact.
 

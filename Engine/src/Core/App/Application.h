@@ -25,6 +25,7 @@ public:
     const Camera2D& ProjectCamera() const { return m_camera; }
     bool IsPlatformer() const { return m_savedSettings.platformer; }
     bool UsesManagedPlayer() const { return m_managedPlayer; }
+    const PlayerControls& PlatformerControls() const { return m_playerControls; }
     bool IsPreviewActive() const;
     bool IsPlaying() const;
     float PlayerSpeedMultiplier() const { return m_playerSpeedPercent / 100.0f; }
@@ -48,6 +49,10 @@ private:
     bool CheckAssetDirectory(bool createRoot = false) const;
     void OpenSelectedAssetFolder();
     void OpenAssetFolder(const std::filesystem::path& fragment);
+    bool IsPlayerDropTarget(POINT point) const;
+    bool HandlePlayerScriptDrag(UINT message, LPARAM lParam);
+    void RefreshPlayerFields();
+    void ReadPlayerFields();
     void ShowAssetMenu(POINT point);
     void ImportAsset();
     enum class AssetKind { Text, CSharp, Cpp };
@@ -136,6 +141,9 @@ private:
     HWND m_inspectorObstacle = nullptr;
     HWND m_inspectorGoal = nullptr;
     HWND m_playerScript = nullptr;
+    std::array<HWND, 5> m_playerFieldLabels{};
+    std::array<HWND, 5> m_playerFields{};
+    int m_draggedPlayerScript = -1;
     size_t m_sceneSelection = 0;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;
@@ -159,6 +167,7 @@ private:
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     bool m_managedPlayer = false;
+    PlayerControls m_playerControls;
     Camera2D m_camera;
     int m_playerSpeedPercent = 100;
     HMENU m_zoomMenu = nullptr;

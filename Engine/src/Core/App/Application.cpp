@@ -59,7 +59,8 @@ enum Command : UINT
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
     SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
-    AssetFolders, AssetSearch, NewAssetFile
+    AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
+    PlayerRightField, PlayerJumpKeyField
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -155,6 +156,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
     m_managedPlayer = settings.managedPlayer;
+    m_playerControls = settings.playerControls;
     m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     m_backgroundTint = settings.backgroundTint;
@@ -380,15 +382,15 @@ void Application::LayoutEditor()
             if (x >= SceneWidth + ViewportWidth)
             {
                 x += inspectorLeft - SceneWidth - ViewportWidth;
-                width += m_inspectorWidth - InspectorWidth;
+                if (std::ranges::find(m_playerFieldLabels, child) == m_playerFieldLabels.end())
+                    width += m_inspectorWidth - InspectorWidth;
             }
             else if (x < SceneWidth)
                 width += sceneWidth - SceneWidth;
             if (contentHeight < ViewportHeight)
             {
                 y = ToolbarHeight + MulDiv(y - ToolbarHeight, contentHeight, ViewportHeight);
-                if (child != m_playerScript)
-                    height = MulDiv(height, contentHeight, ViewportHeight);
+                height = MulDiv(height, contentHeight, ViewportHeight);
             }
         }
         SetWindowPos(child, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -513,7 +515,9 @@ bool Application::HandlePanelResize(UINT message, LPARAM lParam)
 
 void Application::UpdateProjectControls()
 {
-    CheckMenuRadioItem(m_speedMenu, SpeedHalf, SpeedFast, SpeedHalf + m_playerSpeedPercent / 50 - 1, MF_BYCOMMAND);
+    for (UINT item = SpeedHalf; item <= SpeedFast; ++item)
+        CheckMenuItem(m_speedMenu, item, MF_BYCOMMAND |
+            (m_playerSpeedPercent == 50 * static_cast<int>(item - SpeedHalf + 1) ? MF_CHECKED : MF_UNCHECKED));
     for (UINT item = Zoom50; item <= Zoom200; ++item)
         CheckMenuItem(m_zoomMenu, item, MF_BYCOMMAND |
             (m_camera.zoomPercent == 50 * static_cast<int>(item - Zoom50 + 1) ? MF_CHECKED : MF_UNCHECKED));
@@ -535,7 +539,8 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
         m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh ||
         m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent ||
-        m_savedSettings.camera != m_camera || m_savedSettings.managedPlayer != m_managedPlayer;
+        m_savedSettings.camera != m_camera || m_savedSettings.managedPlayer != m_managedPlayer ||
+        m_savedSettings.playerControls != m_playerControls;
 }
 
 void Application::UpdateProjectTitle()
@@ -550,9 +555,10 @@ void Application::UpdateProjectTitle()
 
 bool Application::SaveCurrentProject()
 {
+    ReadPlayerFields();
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
         m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
-        m_primaryMesh.name, m_playerSpeedPercent, m_camera, IsPlatformer(), m_managedPlayer};
+        m_primaryMesh.name, m_playerSpeedPercent, m_camera, IsPlatformer(), m_managedPlayer, m_playerControls};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -685,6 +691,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.camera = m_camera;
             settings.platformer = IsPlatformer();
             settings.managedPlayer = m_managedPlayer;
+            settings.playerControls = m_playerControls;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -704,6 +711,7 @@ void Application::ChooseProject(ProjectDialog action)
     m_projectPath = path;
     m_savedSettings = settings;
     m_managedPlayer = settings.managedPlayer;
+    m_playerControls = settings.playerControls;
     m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     if (saveAs)
@@ -837,6 +845,64 @@ void Application::OpenAssetFolder(const std::filesystem::path& fragment)
     else
         SetWindowTextW(m_assetSearch, L"");
     RefreshAssets();
+}
+
+bool Application::IsPlayerDropTarget(POINT point) const
+{
+    if (m_playback != Playback::Stopped || !IsPlatformer())
+        return false;
+    RECT scene{};
+    GetWindowRect(m_sceneList, &scene);
+    if (PtInRect(&scene, point))
+    {
+        POINT local = point;
+        ScreenToClient(m_sceneList, &local);
+        const auto row = SendMessageW(m_sceneList, LB_ITEMFROMPOINT, 0, MAKELPARAM(local.x, local.y));
+        return !HIWORD(row) && LOWORD(row) == m_playerMesh + 1;
+    }
+    if (m_sceneSelection != m_playerMesh + 1)
+        return false;
+    RECT inspector{}, script{};
+    GetWindowRect(m_inspectorTitle, &inspector);
+    GetWindowRect(m_playerScript, &script);
+    inspector.bottom = script.bottom;
+    return PtInRect(&inspector, point);
+}
+
+bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
+{
+    if (m_draggedPlayerScript < 0)
+        return false;
+    if (message == WM_CAPTURECHANGED)
+    {
+        m_draggedPlayerScript = -1;
+        return false;
+    }
+    if (message != WM_MOUSEMOVE && message != WM_LBUTTONUP)
+        return false;
+
+    POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    ClientToScreen(m_window, &point);
+    const bool valid = IsPlayerDropTarget(point);
+    if (message == WM_MOUSEMOVE)
+    {
+        SetCursor(LoadCursorW(nullptr, valid ? IDC_HAND : IDC_NO));
+        return true;
+    }
+
+    const bool managed = m_draggedPlayerScript == 1;
+    m_draggedPlayerScript = -1;
+    ReleaseCapture();
+    if (valid)
+    {
+        m_managedPlayer = managed;
+        m_sceneSelection = m_playerMesh + 1;
+        SendMessageW(m_sceneList, LB_SETCURSEL, m_sceneSelection, 0);
+        ShowInspectorSelection();
+        UpdateProjectControls();
+        LogInfo(managed ? "Assigned Player.cs to the player." : "Assigned Player.cpp to the player.");
+    }
+    return true;
 }
 
 void Application::ShowAssetMenu(POINT point)
@@ -1198,8 +1264,8 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 400, InspectorWidth - 20, 28, ToggleObstacle);
     m_inspectorGoal = create(L"BUTTON", L"Set as Goal", BS_OWNERDRAW,
         inspectorLeft, panelTop + 435, InspectorWidth - 20, 28, ToggleGoal);
-    m_playerScript = create(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL,
-        inspectorLeft, panelTop + 435, InspectorWidth - 20, 95, PlayerScript);
+    m_playerScript = create(L"STATIC", L"", WS_BORDER | SS_CENTER, inspectorLeft,
+        panelTop + 360, InspectorWidth - 20, 22, PlayerScript);
     if (!sceneTitle || !m_sceneList || !m_nameField || !m_renameButton ||
         !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
         !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal || !m_playerScript)
@@ -1208,11 +1274,17 @@ bool Application::CreateScenePanels()
         return false;
     }
     SendMessageW(m_nameField, EM_SETLIMITTEXT, MaxMeshNameLength, 0);
-    SendMessageW(m_playerScript, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Script: Native Player"));
-#ifdef HIRO_ENABLE_CSHARP
-    SendMessageW(m_playerScript, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Script: Player.cs"));
-#endif
-    SendMessageW(m_playerScript, CB_SETMINVISIBLE, 2, 0);
+    constexpr std::array labels{L"Speed %", L"Jump %", L"Move left", L"Move right", L"Jump key"};
+    for (size_t index = 0; index < labels.size(); ++index)
+    {
+        const int y = panelTop + 384 + static_cast<int>(index) * 21;
+        m_playerFieldLabels[index] = create(L"STATIC", labels[index], SS_LEFT, inspectorLeft, y, 75, 19);
+        m_playerFields[index] = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+            inspectorLeft + 76, y, InspectorWidth - 96, 20, PlayerSpeedField + static_cast<UINT>(index));
+        if (!m_playerFieldLabels[index] || !m_playerFields[index])
+            return false;
+        SendMessageW(m_playerFields[index], EM_SETLIMITTEXT, 8, 0);
+    }
     RefreshSceneList();
 
     for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
@@ -1271,12 +1343,22 @@ void Application::ShowInspectorSelection()
     }
     ShowWindow(m_inspectorPlayer, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     const bool playerSelected = m_sceneSelection == m_playerMesh + 1;
-    if (playerSelected && IsPlatformer())
+    const bool showScript = playerSelected && IsPlatformer();
+    if (showScript)
+    {
         ShowWindow(m_inspectorGoal, SW_HIDE);
-    ShowWindow(m_playerScript, playerSelected && IsPlatformer() ? SW_SHOW : SW_HIDE);
-    SendMessageW(m_playerScript, CB_SETCURSEL,
-        m_managedPlayer && SendMessageW(m_playerScript, CB_GETCOUNT, 0, 0) > 1 ? 1 : 0, 0);
-    EnableWindow(m_playerScript, m_playback == Playback::Stopped);
+        ShowWindow(m_inspectorPlayer, SW_HIDE);
+        ShowWindow(m_inspectorObstacle, SW_HIDE);
+    }
+    ShowWindow(m_playerScript, showScript ? SW_SHOW : SW_HIDE);
+    for (size_t index = 0; index < m_playerFields.size(); ++index)
+    {
+        ShowWindow(m_playerFieldLabels[index], showScript ? SW_SHOW : SW_HIDE);
+        ShowWindow(m_playerFields[index], showScript ? SW_SHOW : SW_HIDE);
+        EnableWindow(m_playerFields[index], m_playback == Playback::Stopped);
+    }
+    if (showScript)
+        RefreshPlayerFields();
     EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && !playerSelected && m_playback == Playback::Stopped);
     SetWindowTextW(m_inspectorPlayer, playerSelected ? L"Player Mesh" : L"Set as Player");
     EnableWindow(m_inspectorPlayer, !playerSelected && m_playback == Playback::Stopped);
@@ -1320,6 +1402,54 @@ void Application::ShowInspectorSelection()
         SendMessageW(m_inspectorSliders[index], TBM_SETPOS, TRUE, value);
     }
     ReadInspectorValues();
+}
+
+namespace
+{
+constexpr std::array PlayerKeyNames{
+    std::pair{0, L"Auto"}, std::pair{VK_LEFT, L"Left"}, std::pair{VK_RIGHT, L"Right"},
+    std::pair{VK_UP, L"Up"}, std::pair{VK_DOWN, L"Down"}, std::pair{VK_SPACE, L"Space"}
+};
+}
+
+void Application::RefreshPlayerFields()
+{
+    SetWindowTextW(m_playerScript, m_managedPlayer ? L"Script: Player.cs" : L"Script: Player.cpp");
+    SetWindowTextW(m_playerFields[0], std::to_wstring(m_playerSpeedPercent).c_str());
+    SetWindowTextW(m_playerFields[1], std::to_wstring(m_playerControls.jumpHeightPercent).c_str());
+    for (size_t index = 0; index < m_playerControls.keys.size(); ++index)
+    {
+        const int key = m_playerControls.keys[index];
+        const auto named = std::ranges::find(PlayerKeyNames, key, &std::pair<int, const wchar_t*>::first);
+        const wchar_t character[]{static_cast<wchar_t>(key), L'\0'};
+        SetWindowTextW(m_playerFields[index + 2], named == PlayerKeyNames.end() ? character : named->second);
+    }
+}
+
+void Application::ReadPlayerFields()
+{
+    if (!IsPlatformer() || !IsWindowVisible(m_playerScript) || m_playback != Playback::Stopped)
+        return;
+    BOOL speedValid{}, jumpValid{};
+    const auto speed = GetDlgItemInt(m_window, PlayerSpeedField, &speedValid, FALSE);
+    const auto jump = GetDlgItemInt(m_window, PlayerJumpField, &jumpValid, FALSE);
+    if (speedValid && speed >= 25 && speed <= 300)
+        m_playerSpeedPercent = static_cast<int>(speed);
+    if (jumpValid && jump >= 25 && jump <= 300)
+        m_playerControls.jumpHeightPercent = static_cast<int>(jump);
+    for (size_t index = 0; index < m_playerControls.keys.size(); ++index)
+    {
+        wchar_t text[9]{};
+        const int size = GetWindowTextW(m_playerFields[index + 2], text, static_cast<int>(std::size(text)));
+        const auto named = std::ranges::find_if(PlayerKeyNames, [&](const auto& entry)
+        {
+            return CompareStringOrdinal(text, size, entry.second, -1, TRUE) == CSTR_EQUAL;
+        });
+        if (named != PlayerKeyNames.end())
+            m_playerControls.keys[index] = named->first;
+        else if (size == 1 && IsPlayerKey(static_cast<int>(std::towupper(text[0]))))
+            m_playerControls.keys[index] = static_cast<int>(std::towupper(text[0]));
+    }
 }
 
 void Application::ReadInspectorValues()
@@ -1730,8 +1860,9 @@ void Application::HandleCommand(UINT command)
     case Play:
         if (m_playback != Playback::Playing)
         {
+            ReadPlayerFields();
             if (m_playback == Playback::Stopped)
-                LogInfo(IsPlatformer() ? "Play started. Use A/D or Left/Right to move, and Space, W or Up to jump." :
+                LogInfo(IsPlatformer() ? "Play started. Movement and jump use the Player Inspector bindings." :
                     "Play started. Use the arrow keys to move the player mesh.");
             m_playStarted = Clock::now();
             m_playback = Playback::Playing;
@@ -1803,6 +1934,8 @@ void Application::HandleCommand(UINT command)
     case SpeedNormal:
     case SpeedFast:
         m_playerSpeedPercent = 50 * static_cast<int>(command - SpeedHalf + 1);
+        if (IsWindowVisible(m_playerScript))
+            RefreshPlayerFields();
         UpdateProjectControls();
         LogInfo(std::format("Player speed set to {}%.", m_playerSpeedPercent).c_str());
         return;
@@ -2011,8 +2144,9 @@ void Application::UpdateTransport() const
     if (m_inspectorGoal)
         EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && m_sceneSelection != m_playerMesh + 1 &&
             m_playback == Playback::Stopped);
-    if (m_playerScript)
-        EnableWindow(m_playerScript, m_playback == Playback::Stopped);
+    for (const HWND field : m_playerFields)
+        if (field)
+            EnableWindow(field, m_playback == Playback::Stopped);
     EnableWindow(m_play, m_playback != Playback::Playing);
     EnableWindow(m_pause, m_playback == Playback::Playing);
     EnableWindow(m_stop, m_playback != Playback::Stopped);
@@ -2021,6 +2155,8 @@ void Application::UpdateTransport() const
 LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
     const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (app && app->HandlePlayerScriptDrag(message, lParam))
+        return 0;
     if (app && (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_MOUSEMOVE ||
         message == WM_CAPTURECHANGED || (message == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT &&
             reinterpret_cast<HWND>(wParam) == window)) &&
@@ -2127,6 +2263,24 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
             app->OpenSelectedAssetFolder();
             return 0;
         }
+        if (notification->hwndFrom == app->m_assets && notification->code == LVN_BEGINDRAG &&
+            app->IsPlatformer() && app->m_playback == Playback::Stopped && app->m_assetFolder.empty())
+        {
+            const int index = reinterpret_cast<const NMLISTVIEW*>(lParam)->iItem;
+            if (index >= 0 && static_cast<size_t>(index) < app->m_visibleAssets.size())
+            {
+                const auto& file = app->m_visibleAssets[index];
+                if (file == L"Player.cpp")
+                    app->m_draggedPlayerScript = 0;
+#ifdef HIRO_ENABLE_CSHARP
+                else if (file == L"Player.cs")
+                    app->m_draggedPlayerScript = 1;
+#endif
+                if (app->m_draggedPlayerScript >= 0)
+                    SetCapture(window);
+            }
+            return 0;
+        }
     }
     if (message == WM_COMMAND || message == WM_HSCROLL)
     {
@@ -2148,11 +2302,12 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                     if (HIWORD(wParam) == EN_CHANGE)
                         app->RefreshAssets();
                 }
-                else if (LOWORD(wParam) == PlayerScript)
+                else if (LOWORD(wParam) >= PlayerSpeedField && LOWORD(wParam) <= PlayerJumpKeyField)
                 {
-                    if (HIWORD(wParam) == CBN_SELCHANGE && app->m_playback == Playback::Stopped)
+                    if (HIWORD(wParam) == EN_KILLFOCUS && app->m_playback == Playback::Stopped)
                     {
-                        app->m_managedPlayer = SendMessageW(app->m_playerScript, CB_GETCURSEL, 0, 0) == 1;
+                        app->ReadPlayerFields();
+                        app->RefreshPlayerFields();
                         app->UpdateProjectControls();
                     }
                 }
