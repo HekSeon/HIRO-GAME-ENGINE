@@ -38,6 +38,7 @@ constexpr COLORREF EditorBackground = RGB(33, 32, 34);
 constexpr COLORREF EditorText = RGB(239, 233, 225);
 constexpr COLORREF EditorAccent = RGB(248, 179, 73);
 constexpr UINT LogoId = 201;
+constexpr wchar_t EditorVersion[] = L"Hiro v" HIRO_VERSION;
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
 constexpr std::array<const wchar_t*, 4> TransformLabels{L"X", L"Y", L"Scale", L"Rotation"};
 enum Command : UINT
@@ -47,7 +48,7 @@ enum Command : UINT
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
-    SpeedHalf, SpeedNormal, SpeedFast, ExportProject
+    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, FocusScene, FocusAssets, FocusConsole
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -170,12 +171,13 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     const HMENU menu = CreateMenu();
     const HMENU file = CreatePopupMenu();
     const HMENU edit = CreatePopupMenu();
+    const HMENU window = CreatePopupMenu();
     const HMENU settingsMenu = CreatePopupMenu();
     const HMENU graphics = CreatePopupMenu();
     const HMENU speed = CreatePopupMenu();
-    if (!menu || !file || !edit || !settingsMenu || !graphics || !speed)
+    if (!menu || !file || !edit || !window || !settingsMenu || !graphics || !speed)
     {
-        for (const HMENU handle : {menu, file, edit, settingsMenu, graphics, speed})
+        for (const HMENU handle : {menu, file, edit, window, settingsMenu, graphics, speed})
             if (handle)
                 DestroyMenu(handle);
         LogError("Could not create the editor menus.");
@@ -213,6 +215,10 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settingsMenu), L"Engine Settings");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(edit), L"&Edit");
+    AppendMenuW(window, MF_STRING, FocusScene, L"&Scene");
+    AppendMenuW(window, MF_STRING, FocusAssets, L"&Assets");
+    AppendMenuW(window, MF_STRING, FocusConsole, L"&Console");
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
     if (!SetMenu(m_window, menu))
     {
         const DWORD error = GetLastError();
@@ -253,7 +259,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_play = createButton(L"Play", Play, 0);
     m_pause = createButton(L"Pause", Pause, 1);
     m_stop = createButton(L"Stop", Stop, 2);
-    m_previewStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT,
+    m_previewStatus = CreateWindowExW(0, L"STATIC", EditorVersion, WS_CHILD | WS_VISIBLE | SS_RIGHT,
         EditorWidth - 335, 12, 320, 22, m_window, nullptr, instance, nullptr);
     const HWND logo = CreateWindowExW(0, L"STATIC", L"HE", WS_CHILD | WS_VISIBLE | SS_CENTER,
         8, 12, 32, 22, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(LogoId)), instance, nullptr);
@@ -1240,7 +1246,7 @@ void Application::ShowGoalResult(bool reached)
     if (m_goalResultShown == reached)
         return;
     m_goalResultShown = reached;
-    SetWindowTextW(m_previewStatus, reached ? L"Goal reached!  Press R to restart" : L"");
+    SetWindowTextW(m_previewStatus, reached ? L"Goal reached!  Press R to restart" : EditorVersion);
 }
 
 bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset)
@@ -1381,6 +1387,15 @@ void Application::HandleCommand(UINT command)
         return;
     case ExportProject:
         ExportSavedProject();
+        return;
+    case FocusScene:
+        SetFocus(m_sceneList);
+        return;
+    case FocusAssets:
+        SetFocus(m_assets);
+        return;
+    case FocusConsole:
+        SetFocus(m_console);
         return;
     case SpeedHalf:
     case SpeedNormal:
