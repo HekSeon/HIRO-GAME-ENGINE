@@ -55,7 +55,7 @@ private:
     void UpdateProjectControls();
     void UpdateProjectTitle();
     bool HasUnsavedChanges() const;
-    void RefreshConsole();
+    void RefreshConsole(bool force = false);
     void ReadInspectorValues();
     void ShowInspectorSelection();
     void SetSelectedTint(COLORREF tint);
@@ -120,6 +120,7 @@ private:
     std::array<int, 2> m_dragPosition{};
     std::filesystem::path m_assetFolder;
     std::uint64_t m_logRevision = 0;
+    bool m_consoleErrorsOnly = false;
     std::array<HWND, 4> m_inspectorSliders{};
     std::array<HWND, 4> m_inspectorLabels{};
     std::array<int, 3> m_backgroundTint{};

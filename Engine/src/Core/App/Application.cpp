@@ -47,7 +47,7 @@ enum Command : UINT
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
-    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole
+    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -790,7 +790,10 @@ bool Application::CreateConsolePanel()
         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
         left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
-    if (!m_consoleLabel || !m_console || !clear)
+    const HWND errors = CreateWindowExW(0, L"BUTTON", L"Errors only", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        left + 134, top + 2, 96, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ToggleConsoleErrors)), m_instance, nullptr);
+    if (!m_consoleLabel || !m_console || !clear || !errors)
     {
         LogError("Could not create the editor console.");
         return false;
@@ -799,9 +802,9 @@ bool Application::CreateConsolePanel()
     return true;
 }
 
-void Application::RefreshConsole()
+void Application::RefreshConsole(bool force)
 {
-    const auto history = ReadLogHistory(m_logRevision);
+    const auto history = ReadLogHistory(m_logRevision, force);
     if (!history)
         return;
 
@@ -810,6 +813,8 @@ void Application::RefreshConsole()
     SendMessageW(m_console, LB_RESETCONTENT, 0, 0);
     for (const auto& entry : *history)
     {
+        if (m_consoleErrorsOnly && !entry.error)
+            continue;
         const std::string line = (entry.error ? "[ERROR] " : "[INFO] ") + entry.message;
         const int size = MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, nullptr, 0);
         if (size <= 0)
@@ -1285,6 +1290,17 @@ bool Application::TestPreviewControls()
         return false;
 
     const auto send = [&](Command command) { SendMessageW(m_window, WM_COMMAND, command, 0); };
+    send(ToggleConsoleErrors);
+    const auto errors = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
+    if (errors == 0 || errors >= count)
+        return false;
+    for (LRESULT index = 0; index < errors; ++index)
+        if (SendMessageW(m_console, LB_GETITEMDATA, index, 0) != 1)
+            return false;
+    send(ToggleConsoleErrors);
+    if (SendMessageW(m_console, LB_GETCOUNT, 0, 0) != count)
+        return false;
+
     send(Play);
     if (m_playback != Playback::Playing || IsWindowEnabled(m_play))
         return false;
@@ -1388,6 +1404,11 @@ void Application::HandleCommand(UINT command)
     case ClearConsole:
         ClearLogHistory();
         RefreshConsole();
+        return;
+    case ToggleConsoleErrors:
+        m_consoleErrorsOnly = !m_consoleErrorsOnly;
+        SetDlgItemTextW(m_window, ToggleConsoleErrors, m_consoleErrorsOnly ? L"Show all" : L"Errors only");
+        RefreshConsole(true);
         return;
     case SpeedHalf:
     case SpeedNormal:
