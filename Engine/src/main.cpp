@@ -154,12 +154,18 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     std::array<float, 2> offset{};
     float previousElapsed = 0.0f;
     bool reachedGoal = false;
+    const auto resetMovement = [&]
+    {
+        offset = {};
+        reachedGoal = false;
+        previousElapsed = 0.0f;
+        Hiro::GameplayKeyboard.Clear();
+    };
     const auto updateMovement = [&](float elapsed, bool focused, const auto& resolve, const auto& atGoal)
     {
         if (elapsed == 0.0f || elapsed < previousElapsed)
         {
-            offset = {};
-            reachedGoal = false;
+            resetMovement();
         }
         const float delta = std::clamp(elapsed - previousElapsed, 0.0f, 0.05f);
         previousElapsed = elapsed;
@@ -208,10 +214,16 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         return RunFrames([&] { return editor.IsEditorMinimized(); },
             [&]
             {
+                if (Hiro::GameplayKeyboard.TakeRestart())
+                {
+                    editor.RestartPreview();
+                    resetMovement();
+                }
                 const float elapsed = editor.ElapsedSeconds();
                 const auto movement = updateMovement(elapsed, editor.IsPlaying(),
                     [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); },
                     [&](const auto& position) { return editor.HasReachedGoal(position); });
+                editor.ShowGoalResult(reachedGoal);
                 return editor.Render(updateBackground(elapsed), movement);
             }, &editor);
     }
@@ -277,14 +289,25 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     }
 
     ShowWindow(window, showCommand);
-    const auto startedAt = std::chrono::steady_clock::now();
+    auto startedAt = std::chrono::steady_clock::now();
+    bool resultShown = false;
     const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
     {
+        if (Hiro::GameplayKeyboard.TakeRestart())
+        {
+            startedAt = std::chrono::steady_clock::now();
+            resetMovement();
+        }
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
         const auto movement = updateMovement(elapsed.count(), true, resolve, [&](const auto& position)
         {
             return Hiro::ReachedSceneGoal(collisionScene, options.project.playerMesh, options.project.goalMesh, position);
         });
+        if (resultShown != reachedGoal)
+        {
+            resultShown = reachedGoal;
+            SetWindowTextW(window, reachedGoal ? L"HIRO Engine | Goal reached! Press R to restart" : title);
+        }
         return renderProject(elapsed.count(), movement);
     });
     renderer.reset();

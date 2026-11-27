@@ -13,6 +13,13 @@ public:
     {
         if (message.message != WM_KEYDOWN && message.message != WM_KEYUP)
             return false;
+        if (message.wParam == 'R')
+        {
+            // Ignore key repeats so holding R does not continuously reset the scene.
+            if (message.message == WM_KEYDOWN && (message.lParam & (1L << 30)) == 0)
+                m_restart = true;
+            return true;
+        }
         if (message.wParam < VK_LEFT || message.wParam > VK_DOWN)
             return false;
 
@@ -26,10 +33,22 @@ public:
         return {down(VK_RIGHT) - down(VK_LEFT), down(VK_UP) - down(VK_DOWN)};
     }
 
-    void Clear() { m_arrows.fill(false); }
+    bool TakeRestart()
+    {
+        const bool requested = m_restart;
+        m_restart = false;
+        return requested;
+    }
+
+    void Clear()
+    {
+        m_arrows.fill(false);
+        m_restart = false;
+    }
 
 private:
     std::array<bool, 4> m_arrows{};
+    bool m_restart = false;
 };
 
 inline thread_local KeyboardInput GameplayKeyboard;

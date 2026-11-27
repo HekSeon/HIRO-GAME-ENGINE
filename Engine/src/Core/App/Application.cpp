@@ -227,9 +227,11 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_play = createButton(L"Play", Play, 0);
     m_pause = createButton(L"Pause", Pause, 1);
     m_stop = createButton(L"Stop", Stop, 2);
+    m_previewStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT,
+        EditorWidth - 335, 12, 320, 22, m_window, nullptr, instance, nullptr);
     const HWND logo = CreateWindowExW(0, L"STATIC", L"HE", WS_CHILD | WS_VISIBLE | SS_CENTER,
         8, 12, 32, 22, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(LogoId)), instance, nullptr);
-    if (!m_play || !m_pause || !m_stop || !logo)
+    if (!m_play || !m_pause || !m_stop || !m_previewStatus || !logo)
     {
         LogError("Could not create the editor toolbar.");
         return false;
@@ -1028,6 +1030,20 @@ float Application::ElapsedSeconds() const
 bool Application::IsPlaying() const
 {
     return m_playback == Playback::Playing;
+}
+
+void Application::RestartPreview()
+{
+    m_playedTime = Clock::duration::zero();
+    m_playStarted = Clock::now();
+}
+
+void Application::ShowGoalResult(bool reached)
+{
+    if (m_goalResultShown == reached)
+        return;
+    m_goalResultShown = reached;
+    SetWindowTextW(m_previewStatus, reached ? L"Goal reached!  Press R to restart" : L"");
 }
 
 bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset)

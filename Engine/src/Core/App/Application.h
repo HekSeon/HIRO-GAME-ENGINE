@@ -22,6 +22,8 @@ public:
     float ElapsedSeconds() const;
     bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {});
     bool IsPlaying() const;
+    void RestartPreview();
+    void ShowGoalResult(bool reached);
     std::array<float, 2> ResolveMovement(const std::array<float, 2>& current,
         const std::array<float, 2>& desired) const;
     bool HasReachedGoal(const std::array<float, 2>& offset) const;
@@ -79,6 +81,8 @@ private:
     HWND m_play = nullptr;
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
+    HWND m_previewStatus = nullptr;
+    bool m_goalResultShown = false;
     HWND m_console = nullptr;
     HWND m_assets = nullptr;
     HWND m_assetLocation = nullptr;
