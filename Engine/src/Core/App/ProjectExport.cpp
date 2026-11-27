@@ -40,6 +40,7 @@ std::optional<std::filesystem::path> ExportGame(const std::filesystem::path& pro
     try
     {
         fs::copy_file(*executable, staging / L"HIROEngine.exe");
+        fs::copy_file(executable->parent_path() / L"HiroNativePlayer.dll", staging / L"HiroNativePlayer.dll");
         fs::copy_file(project, staging / L"Game.hiro");
 #ifdef HIRO_ENABLE_CSHARP
         const auto runtime = executable->parent_path();

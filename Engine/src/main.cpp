@@ -9,6 +9,8 @@
 
 #include "BackgroundScript.h"
 #include "Player.h"
+#include "Scripting/NativePlayerModule.h"
+#include "Core/App/ProjectExport.h"
 #include "Goal.h"
 #include "Core/App/Application.h"
 #include "Core/App/SceneCollision.h"
@@ -131,6 +133,10 @@ int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame, Hiro::Appl
 
 int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 {
+    Hiro::NativePlayerModule nativePlayer;
+    const auto executable = Hiro::CurrentExecutable();
+    if (!executable || !nativePlayer.Load(executable->parent_path() / L"HiroNativePlayer.dll"))
+        return 1;
 #ifdef HIRO_ENABLE_CSHARP
     ManagedGame managedGame;
     if (!managedGame.Initialize())
@@ -215,9 +221,9 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 #ifdef HIRO_ENABLE_CSHARP
                 const auto step = managedPlayer ?
                     managedGame.UpdatePlayer(direction, jumpSpeed, delta, speed, platformerVerticalSpeed) :
-                    Hiro::SamplePlatformer::UpdatePlayer(direction, jumpSpeed, delta, speed, platformerVerticalSpeed);
+                    nativePlayer.Update(direction, jumpSpeed, delta, speed, platformerVerticalSpeed);
 #else
-                const auto step = Hiro::SamplePlatformer::UpdatePlayer(direction, jumpSpeed, delta, speed, platformerVerticalSpeed);
+                const auto step = nativePlayer.Update(direction, jumpSpeed, delta, speed, platformerVerticalSpeed);
 #endif
                 const std::array desired{offset[0] + step.horizontalOffset, offset[1] + step.verticalSpeed * delta};
                 offset = resolve(offset, desired);
@@ -247,7 +253,10 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         const auto first = updateBackground(0.0f);
         const auto next = updateBackground(1.0f);
         const auto moved = advanceMovement({}, 1.0f, -1.0f, 0.25f);
-        const bool nativeChanged = next[0] > first[0] && std::abs(moved[0] - 0.20f) < 0.0001f;
+        const auto nativeStep = nativePlayer.Update(1.0f, 1.65f, 0.25f, 1.0f, 0.0f);
+        const bool nativeChanged = next[0] > first[0] && std::abs(moved[0] - 0.20f) < 0.0001f &&
+            std::abs(nativeStep.horizontalOffset - 0.20f) < 0.0001f &&
+            std::abs(nativeStep.verticalSpeed - 0.70f) < 0.0001f;
         const bool verticalChanged = std::abs(moved[1] + 0.20f) < 0.0001f;
 #ifdef HIRO_ENABLE_CSHARP
         const bool managedChanged = std::abs(first[2] - 0.40f) < 0.0001f && next[2] < first[2];

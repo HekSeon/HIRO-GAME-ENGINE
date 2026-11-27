@@ -2,7 +2,8 @@
 
 namespace Hiro::SamplePlatformer
 {
-PlayerStep UpdatePlayer(float horizontal, float jumpSpeed, float deltaSeconds, float speedMultiplier, float verticalSpeed)
+PlayerStep Player::UpdatePlayer(float horizontal, float jumpSpeed, float deltaSeconds,
+    float speedMultiplier, float verticalSpeed)
 {
     constexpr float moveSpeed = 0.8f;
     constexpr float gravity = 3.8f;

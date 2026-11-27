@@ -7,6 +7,10 @@ struct PlayerStep
     float horizontalOffset;
     float verticalSpeed;
 };
-
-PlayerStep UpdatePlayer(float horizontal, float jumpSpeed, float deltaSeconds, float speedMultiplier, float verticalSpeed);
+class Player
+{
+public:
+    static PlayerStep UpdatePlayer(float horizontal, float jumpSpeed, float deltaSeconds,
+        float speedMultiplier, float verticalSpeed);
+};
 }
