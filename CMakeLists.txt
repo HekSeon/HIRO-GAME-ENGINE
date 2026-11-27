@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(DX11Engine LANGUAGES CXX)
+project(HIROEngine)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,7 +27,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE Engine/src Game/Native)
 target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>)
 
 # Both Direct3D backends use DXGI for their swap chains.
-target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler shell32)
+target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler shell32 comctl32)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
@@ -43,6 +43,6 @@ if(HIRO_ENABLE_CSHARP)
 endif()
 
 if(BUILD_TESTING)
-    add_test(NAME GameplaySmoke COMMAND DX11Engine --script-smoke-test
+    add_test(NAME GameplaySmoke COMMAND ${PROJECT_NAME} --script-smoke-test
         --project "${CMAKE_CURRENT_SOURCE_DIR}/Game/Sample.hiro")
 endif()

@@ -1,6 +1,8 @@
 #include "Application.h"
 #include "Core/Log.h"
 
+#include <commctrl.h>
+#include <algorithm>
 #include <string>
 
 namespace Hiro
@@ -8,10 +10,16 @@ namespace Hiro
 namespace
 {
 constexpr wchar_t EditorClass[] = L"HiroEditorWindow";
-constexpr int ViewportWidth = 1024;
-constexpr int ViewportHeight = 576;
+constexpr int ViewportWidth = 896;
+constexpr int ViewportHeight = 504;
+constexpr int SceneWidth = 160;
+constexpr int InspectorWidth = 200;
+constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
-enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit };
+constexpr int DefaultTintPercent = 100;
+constexpr int MaxTintPercent = 200;
+constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
+enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint };
 }
 
 Application::~Application()
@@ -37,7 +45,7 @@ bool Application::Initialize(HINSTANCE instance, const wchar_t* projectName, Gra
     }
 
     constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-    RECT bounds{0, 0, ViewportWidth, ViewportHeight + ToolbarHeight};
+    RECT bounds{0, 0, EditorWidth, ViewportHeight + ToolbarHeight};
     AdjustWindowRect(&bounds, style, TRUE);
     const std::wstring title = std::wstring(L"Hiro | ") + projectName;
     m_window = CreateWindowExW(0, EditorClass, title.c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
@@ -80,7 +88,7 @@ bool Application::Initialize(HINSTANCE instance, const wchar_t* projectName, Gra
 
     constexpr int buttonWidth = 76;
     constexpr int buttonSpacing = 6;
-    const int left = (ViewportWidth - (3 * buttonWidth + 2 * buttonSpacing)) / 2;
+    const int left = (EditorWidth - (3 * buttonWidth + 2 * buttonSpacing)) / 2;
     const auto createButton = [&](const wchar_t* text, Command command, int index)
     {
         return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
@@ -99,7 +107,81 @@ bool Application::Initialize(HINSTANCE instance, const wchar_t* projectName, Gra
     }
 
     UpdateTransport();
-    return SelectGraphicsApi(api);
+    return CreateScenePanels() && SelectGraphicsApi(api);
+}
+
+bool Application::CreateScenePanels()
+{
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
+    if (!InitCommonControlsEx(&controls))
+    {
+        LogError("Could not initialize the editor trackbars.");
+        return false;
+    }
+
+    const auto create = [&](const wchar_t* className, const wchar_t* text, DWORD style,
+                            int x, int y, int width, int height, UINT id = 0)
+    {
+        return CreateWindowExW(0, className, text, WS_CHILD | WS_VISIBLE | style,
+            x, y, width, height, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)),
+            m_instance, nullptr);
+    };
+
+    constexpr int panelTop = ToolbarHeight + 10;
+    constexpr int inspectorLeft = SceneWidth + ViewportWidth + 10;
+    const HWND sceneTitle = create(L"STATIC", L"Scene", SS_LEFT, 10, panelTop, SceneWidth - 20, 23);
+    const HWND sceneList = create(L"LISTBOX", nullptr, WS_BORDER,
+        10, panelTop + 26, SceneWidth - 20, 130);
+    const HWND inspectorTitle = create(L"STATIC", L"Inspector", SS_LEFT,
+        inspectorLeft, panelTop, InspectorWidth - 20, 23);
+    const HWND propertyTitle = create(L"STATIC", L"Background tint", SS_LEFT,
+        inspectorLeft, panelTop + 26, InspectorWidth - 20, 23);
+    const HWND reset = create(L"BUTTON", L"Reset Tint", BS_PUSHBUTTON,
+        inspectorLeft, panelTop + 238, InspectorWidth - 20, 28, ResetTint);
+    if (!sceneTitle || !sceneList || !inspectorTitle || !propertyTitle || !reset ||
+        SendMessageW(sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background")) < 0)
+    {
+        LogError("Could not create the scene and inspector panels.");
+        return false;
+    }
+    SendMessageW(sceneList, LB_SETCURSEL, 0, 0);
+
+    for (size_t channel = 0; channel < ColorChannels.size(); ++channel)
+    {
+        const int y = panelTop + 59 + static_cast<int>(channel) * 58;
+        m_tintLabels[channel] = create(L"STATIC", ColorChannels[channel], SS_LEFT,
+            inspectorLeft, y, InspectorWidth - 20, 22);
+        m_tintSliders[channel] = create(TRACKBAR_CLASSW, nullptr, TBS_HORZ | TBS_NOTICKS,
+            inspectorLeft, y + 22, InspectorWidth - 20, 28);
+        if (!m_tintLabels[channel] || !m_tintSliders[channel])
+        {
+            LogError("Could not create a background tint control.");
+            return false;
+        }
+        SendMessageW(m_tintSliders[channel], TBM_SETRANGE, FALSE, MAKELPARAM(0, MaxTintPercent));
+        SendMessageW(m_tintSliders[channel], TBM_SETPOS, TRUE, DefaultTintPercent);
+    }
+    UpdateBackgroundTint();
+    return true;
+}
+
+void Application::UpdateBackgroundTint()
+{
+    for (size_t channel = 0; channel < ColorChannels.size(); ++channel)
+    {
+        const auto percent = SendMessageW(m_tintSliders[channel], TBM_GETPOS, 0, 0);
+        m_backgroundTint[channel] = static_cast<float>(percent) / DefaultTintPercent;
+        const auto label = std::format(L"{}  {}%", ColorChannels[channel], percent);
+        SetWindowTextW(m_tintLabels[channel], label.c_str());
+    }
+}
+
+ClearColor Application::ApplyBackgroundTint(ClearColor color) const
+{
+    // Tint the gameplay output without changing its alpha or script state.
+    for (size_t channel = 0; channel < m_backgroundTint.size(); ++channel)
+        color[channel] = std::clamp(color[channel] * m_backgroundTint[channel], 0.0f, 1.0f);
+    return color;
 }
 
 bool Application::SelectGraphicsApi(GraphicsApi api)
@@ -109,7 +191,7 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
 
     // A separate child window lets a new swap chain initialize before the old one is released.
     const HWND viewport = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD,
-        0, ToolbarHeight, ViewportWidth, ViewportHeight, m_window, nullptr, m_instance, nullptr);
+        SceneWidth, ToolbarHeight, ViewportWidth, ViewportHeight, m_window, nullptr, m_instance, nullptr);
     if (!viewport)
     {
         LogWin32Error("CreateWindowExW (viewport)", GetLastError());
@@ -154,7 +236,7 @@ float Application::ElapsedSeconds() const
 
 bool Application::Render(const ClearColor& color) const
 {
-    return m_renderer->Render(color);
+    return m_renderer->Render(ApplyBackgroundTint(color));
 }
 
 bool Application::TestPreviewControls()
@@ -172,6 +254,15 @@ bool Application::TestPreviewControls()
         return false;
     send(Stop);
     if (m_playback != Playback::Stopped || ElapsedSeconds() != 0.0f || IsWindowEnabled(m_stop))
+        return false;
+
+    constexpr ClearColor testColor{0.25f, 0.5f, 0.75f, 1.0f};
+    SendMessageW(m_tintSliders[0], TBM_SETPOS, TRUE, 50);
+    SendMessageW(m_window, WM_HSCROLL, TB_THUMBPOSITION, reinterpret_cast<LPARAM>(m_tintSliders[0]));
+    if (ApplyBackgroundTint(testColor) != ClearColor{0.125f, 0.5f, 0.75f, 1.0f})
+        return false;
+    send(ResetTint);
+    if (ApplyBackgroundTint(testColor) != testColor)
         return false;
 
     // Drive the same menu command used by the editor and render after switching.
@@ -210,6 +301,11 @@ void Application::HandleCommand(UINT command)
     case Exit:
         PostQuitMessage(0);
         return;
+    case ResetTint:
+        for (const HWND slider : m_tintSliders)
+            SendMessageW(slider, TBM_SETPOS, TRUE, DefaultTintPercent);
+        UpdateBackgroundTint();
+        return;
     default:
         return;
     }
@@ -230,11 +326,16 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         const auto creation = reinterpret_cast<const CREATESTRUCTW*>(lParam);
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(creation->lpCreateParams));
     }
-    if (message == WM_COMMAND)
+    if (message == WM_COMMAND || message == WM_HSCROLL)
     {
         const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (app)
-            app->HandleCommand(LOWORD(wParam));
+        {
+            if (message == WM_COMMAND)
+                app->HandleCommand(LOWORD(wParam));
+            else if (lParam != 0)
+                app->UpdateBackgroundTint();
+        }
         return 0;
     }
     if (message == WM_CLOSE)

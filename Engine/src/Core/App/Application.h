@@ -22,6 +22,9 @@ private:
     using Clock = std::chrono::steady_clock;
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+    bool CreateScenePanels();
+    void UpdateBackgroundTint();
+    ClearColor ApplyBackgroundTint(ClearColor color) const;
     bool SelectGraphicsApi(GraphicsApi api);
     void HandleCommand(UINT command);
     void UpdateTransport() const;
@@ -31,6 +34,9 @@ private:
     HWND m_play = nullptr;
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
+    std::array<HWND, 3> m_tintSliders{};
+    std::array<HWND, 3> m_tintLabels{};
+    std::array<float, 3> m_backgroundTint{1.0f, 1.0f, 1.0f};
     HMENU m_graphicsMenu = nullptr;
     HINSTANCE m_instance = nullptr;
     std::unique_ptr<RenderBackend> m_renderer;

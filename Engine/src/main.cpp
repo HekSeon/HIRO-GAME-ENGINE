@@ -269,7 +269,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     LocalFree(arguments);
     if (!validOptions)
     {
-        Hiro::LogInfo("Usage: DX11Engine [--editor] [--project <file.hiro>] [--dx11 | --dx12]");
+        Hiro::LogInfo("Usage: HIROEngine [--editor] [--project <file.hiro>] [--dx11 | --dx12]");
         return 1;
     }
 
