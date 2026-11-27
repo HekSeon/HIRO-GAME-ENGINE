@@ -175,6 +175,8 @@ private:
     std::optional<SceneEdit> m_dragEdit;
     POINT m_dragStart{};
     std::array<int, 2> m_dragPosition{};
+    enum class DragAxis { Free, Horizontal, Vertical };
+    DragAxis m_dragAxis = DragAxis::Free;
     std::filesystem::path m_assetFolder;
     std::vector<std::filesystem::path> m_visibleAssets;
     std::vector<std::filesystem::path> m_visibleFolders;

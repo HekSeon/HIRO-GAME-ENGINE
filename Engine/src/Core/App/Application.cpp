@@ -46,6 +46,8 @@ constexpr int MinEditorWidth = 800;
 constexpr int MinEditorHeight = 520;
 constexpr int AssetsWidth = 420;
 constexpr int DividerWidth = 10;
+constexpr float MoveHandleLength = 54.0f;
+constexpr float MoveHandleHitWidth = 8.0f;
 constexpr int MinViewportWidth = 300;
 constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
@@ -1902,8 +1904,25 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
 
         // Last drawn meshes appear on top, so pick them first where objects overlap.
         auto selected = app.m_extraMeshes.size() + 1;
-        while (selected > 0 && !hit(selected == 1 ? app.m_primaryMesh : app.m_extraMeshes[selected - 2]))
-            --selected;
+        app.m_dragAxis = DragAxis::Free;
+        if (app.m_sceneSelection != 0)
+        {
+            const auto& position = app.SelectedMesh().position;
+            const auto& camera = app.ProjectCamera();
+            const float x = (position[0] / 100.0f - camera.Center(0)) * camera.Zoom();
+            const float y = (position[1] / 100.0f - camera.Center(1)) * camera.Zoom();
+            const float right = cursor.x - (scene.left + (1.0f + x) * (scene.right - scene.left) / 2.0f);
+            const float up = scene.top + (1.0f - y) * (scene.bottom - scene.top) / 2.0f - cursor.y;
+            if (right > MoveHandleHitWidth && right <= MoveHandleLength + MoveHandleHitWidth && std::abs(up) <= MoveHandleHitWidth)
+                app.m_dragAxis = DragAxis::Horizontal;
+            else if (up > MoveHandleHitWidth && up <= MoveHandleLength + MoveHandleHitWidth && std::abs(right) <= MoveHandleHitWidth)
+                app.m_dragAxis = DragAxis::Vertical;
+        }
+        if (app.m_dragAxis != DragAxis::Free)
+            selected = app.m_sceneSelection;
+        else
+            while (selected > 0 && !hit(selected == 1 ? app.m_primaryMesh : app.m_extraMeshes[selected - 2]))
+                --selected;
         if (selected == 0)
             return 0;
         app.m_sceneSelection = selected;
@@ -1936,7 +1955,11 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         }
         LONG horizontal = cursor.x - app.m_dragStart.x;
         LONG vertical = app.m_dragStart.y - cursor.y;
-        if (wParam & MK_SHIFT)
+        if (app.m_dragAxis == DragAxis::Horizontal)
+            vertical = 0;
+        else if (app.m_dragAxis == DragAxis::Vertical)
+            horizontal = 0;
+        else if (wParam & MK_SHIFT)
         {
             // Choose the dominant screen axis before converting to scene coordinates.
             if (std::abs(horizontal) >= std::abs(vertical))
@@ -2061,6 +2084,19 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
     const auto& activeCamera = camera ? *camera : ProjectCamera();
     ApplyCamera(frame, activeCamera);
+    if (!IsPreviewActive() && m_sceneSelection != 0)
+    {
+        const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
+        if (scene.right > scene.left && scene.bottom > scene.top)
+        {
+            const auto position = frame.meshes[m_sceneSelection - 1].meshPosition;
+            // Both handles keep the same screen length when zooming or resizing.
+            frame.meshes.push_back({position, 2.0f * MoveHandleLength / (scene.right - scene.left),
+                0.0f, MeshShape::EditorArrow, {1.0f, 0.50f, 0.25f}});
+            frame.meshes.push_back({position, 2.0f * MoveHandleLength / (scene.bottom - scene.top),
+                std::numbers::pi_v<float> / 2.0f, MeshShape::EditorArrow, {0.57f, 0.88f, 0.39f}});
+        }
+    }
     if (m_showViewportGrid && !IsPreviewActive())
     {
         // Add editor-only draw commands after world transforms so they never enter scene collision.
