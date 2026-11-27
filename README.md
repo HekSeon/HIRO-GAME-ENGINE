@@ -25,6 +25,10 @@ From the installation folder:
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.
 
+## Export an edited game
+
+Open a saved project in a Release editor and select **File → Export Game**. Hiro creates a **-Build** folder next to the project with the saved scene, local assets and the engine files. Open **Play.cmd** inside that folder. Exports use the same runtime requirements as the editor that created them.
+
 ## Vulkan renderer
 
 With the Vulkan SDK installed, configure an opt-in build with `-DHIRO_ENABLE_VULKAN=ON`. This build also needs the Vulkan loader and a device with Win32 presentation support. Select Vulkan from **Edit → Engine Settings → Graphics API**, or pass `--vulkan`. The Vulkan SDK must include glslc. Hiro compiles and embeds the SPIR-V shaders when building.

@@ -1,6 +1,7 @@
 #include "Application.h"
 #include "Core/Log.h"
 #include "SceneCollision.h"
+#include "ProjectExport.h"
 #include "Core/Windows/KeyboardInput.h"
 #include "Renderer/BasicShaders.h"
 
@@ -46,7 +47,7 @@ enum Command : UINT
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
-    SpeedHalf, SpeedNormal, SpeedFast
+    SpeedHalf, SpeedNormal, SpeedFast, ExportProject
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -187,6 +188,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(file, MF_STRING, SaveProjectAs, L"Save Project &As...\tCtrl+Shift+S");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, RunProject, L"&Run Project\tF6");
+    AppendMenuW(file, MF_STRING, ExportProject, L"E&xport Game");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
@@ -330,6 +332,7 @@ void Application::UpdateProjectControls()
     UpdateProjectTitle();
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_fileMenu, RunProject, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_fileMenu, ExportProject, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableWindow(GetDlgItem(m_window, RefreshAssetList), hasProject);
     EnableWindow(GetDlgItem(m_window, NewScriptMenu), hasProject);
     EnableWindow(GetDlgItem(m_window, ImportAssetFile), hasProject);
@@ -372,34 +375,32 @@ bool Application::SaveCurrentProject()
     return true;
 }
 
-void Application::RunSavedProject()
+bool Application::ChooseSavedVersion(const wchar_t* title)
 {
     if (m_projectPath.empty())
-        return;
-    if (HasUnsavedChanges())
-    {
-        const int answer = MessageBoxW(m_window,
-            L"Save changes before running? Choose No to run the last saved version.",
-            L"Run Project", MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3);
-        if (answer != IDNO && (answer != IDYES || !SaveCurrentProject()))
-            return;
-    }
+        return false;
+    if (!HasUnsavedChanges())
+        return true;
+    const int answer = MessageBoxW(m_window,
+        L"Save changes first? Choose No to use the last saved version.",
+        title, MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3);
+    return answer == IDNO || (answer == IDYES && SaveCurrentProject());
+}
 
-    std::wstring executable(32768, L'\0');
-    const DWORD length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
-    if (length == 0 || length >= executable.size())
-    {
-        LogWin32Error("Locate the game executable", GetLastError());
+void Application::RunSavedProject()
+{
+    if (!ChooseSavedVersion(L"Run Project"))
         return;
-    }
-    executable.resize(length);
+    const auto executable = CurrentExecutable();
+    if (!executable)
+        return;
 
     // Pass the executable separately and quote paths so spaces survive Win32 argument parsing.
-    auto commandLine = std::format(L"\"{}\" --project \"{}\"", executable, m_projectPath.native());
+    auto commandLine = std::format(L"\"{}\" --project \"{}\"", executable->native(), m_projectPath.native());
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(executable.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0,
+    if (!CreateProcessW(executable->c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0,
             nullptr, nullptr, &startup, &process))
     {
         LogWin32Error("Start game process", GetLastError());
@@ -410,6 +411,20 @@ void Application::RunSavedProject()
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     LogInfo("Game launched in a separate window.");
+}
+
+void Application::ExportSavedProject()
+{
+    if (!ChooseSavedVersion(L"Export Game"))
+        return;
+    const auto destination = ExportGame(m_projectPath);
+    if (!destination)
+    {
+        MessageBoxW(m_window, L"Could not export the game. See the console for details.", L"Hiro", MB_OK | MB_ICONERROR);
+        return;
+    }
+    const auto path = destination->u8string();
+    LogInfo(std::format("Game exported to {}.", reinterpret_cast<const char*>(path.c_str())).c_str());
 }
 
 bool Application::ConfirmProjectChange()
@@ -1363,6 +1378,9 @@ void Application::HandleCommand(UINT command)
         return;
     case RunProject:
         RunSavedProject();
+        return;
+    case ExportProject:
+        ExportSavedProject();
         return;
     case SpeedHalf:
     case SpeedNormal:

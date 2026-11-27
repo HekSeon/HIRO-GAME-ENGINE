@@ -49,6 +49,8 @@ private:
     void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
     void RunSavedProject();
+    void ExportSavedProject();
+    bool ChooseSavedVersion(const wchar_t* title);
     bool ConfirmProjectChange();
     void UpdateProjectControls();
     void UpdateProjectTitle();
