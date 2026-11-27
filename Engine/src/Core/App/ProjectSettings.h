@@ -19,7 +19,7 @@ struct ProjectSettings
 };
 
 bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings);
-bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings);
+bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting = true);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     const std::array<int, 2>& position);

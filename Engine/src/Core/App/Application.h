@@ -32,7 +32,7 @@ private:
     void ShowNewScriptMenu();
     void CreateScript(bool managed);
     bool CreateConsolePanel();
-    void ChooseProject();
+    void ChooseProject(bool create);
     bool SaveCurrentProject();
     bool ConfirmProjectChange();
     void UpdateProjectControls();

@@ -28,7 +28,7 @@ constexpr std::array<const wchar_t*, 2> PositionAxes{L"X", L"Y"};
 enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
-    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList
+    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject
 };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
@@ -111,6 +111,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
 
     AppendMenuW(file, MF_STRING, Open, L"&Open Project...");
     AppendMenuW(file, MF_STRING, Save, L"&Save Project");
+    AppendMenuW(file, MF_STRING, NewProject, L"&New Project...");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
@@ -199,7 +200,7 @@ bool Application::ConfirmProjectChange()
     return answer == IDNO || (answer == IDYES && SaveCurrentProject());
 }
 
-void Application::ChooseProject()
+void Application::ChooseProject(bool create)
 {
     std::wstring filename(32768, L'\0');
     const auto initialDirectory = m_projectPath.parent_path();
@@ -207,12 +208,15 @@ void Application::ChooseProject()
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = m_window;
     dialog.lpstrFilter = L"Hiro Projects (*.hiro)\0*.hiro\0";
-    dialog.lpstrTitle = L"Open Hiro Project";
+    dialog.lpstrTitle = create ? L"New Hiro Project" : L"Open Hiro Project";
+    dialog.lpstrDefExt = L"hiro";
     dialog.lpstrFile = filename.data();
     dialog.lpstrInitialDir = initialDirectory.empty() ? nullptr : initialDirectory.c_str();
     dialog.nMaxFile = static_cast<DWORD>(filename.size());
-    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!GetOpenFileNameW(&dialog))
+    dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!create)
+        dialog.Flags |= OFN_FILEMUSTEXIST;
+    if (!(create ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)))
     {
         if (const auto error = CommDlgExtendedError(); error != 0)
             LogError(std::format("Could not open the project picker (0x{:08X}).", error).c_str());
@@ -221,14 +225,26 @@ void Application::ChooseProject()
 
     const std::filesystem::path path(filename.c_str());
     ProjectSettings settings;
-    if (!LoadProject(path, settings))
+    if (path.extension() != L".hiro" || (!create && !LoadProject(path, settings)))
     {
-        LogError("Could not open the selected .hiro project.");
-        MessageBoxW(m_window, L"The selected .hiro project is invalid.", L"Hiro", MB_OK | MB_ICONERROR);
+        LogError("Expected a valid .hiro project path.");
+        MessageBoxW(m_window, L"Choose a valid .hiro project path.", L"Hiro", MB_OK | MB_ICONERROR);
         return;
     }
-    if (path == m_projectPath || !ConfirmProjectChange())
+    if ((!create && path == m_projectPath) || !ConfirmProjectChange())
         return;
+
+    // A new project starts with standard scene values and the current graphics backend.
+    if (create)
+    {
+        settings.graphicsApi = m_api;
+        if (!SaveProject(path, settings, false))
+        {
+            MessageBoxW(m_window, L"Could not create the project. Choose an unused file name in a writable folder.",
+                L"Hiro", MB_OK | MB_ICONERROR);
+            return;
+        }
+    }
 
     // Keep the old project and its viewport active until the new renderer is ready.
     if (!SelectGraphicsApi(settings.graphicsApi))
@@ -245,7 +261,7 @@ void Application::ChooseProject()
     HandleCommand(Stop);
     UpdateProjectControls();
     RefreshAssets();
-    LogInfo("Project opened.");
+    LogInfo(create ? "Project created." : "Project opened.");
 }
 
 bool Application::CreateAssetsPanel()
@@ -709,7 +725,8 @@ void Application::HandleCommand(UINT command)
             PostQuitMessage(0);
         return;
     case Open:
-        ChooseProject();
+    case NewProject:
+        ChooseProject(command == NewProject);
         return;
     case Save:
         if (!m_projectPath.empty())

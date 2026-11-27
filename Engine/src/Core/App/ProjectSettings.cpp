@@ -86,7 +86,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     return true;
 }
 
-bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings)
+bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting)
 {
     // Stage the complete file in the same directory before replacing the original.
     wchar_t tempPath[MAX_PATH]{};
@@ -109,9 +109,10 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
         return false;
     }
 
-    if (!MoveFileExW(tempPath, path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    const DWORD flags = MOVEFILE_WRITE_THROUGH | (replaceExisting ? MOVEFILE_REPLACE_EXISTING : 0);
+    if (!MoveFileExW(tempPath, path.c_str(), flags))
     {
-        LogWin32Error("Replace project file", GetLastError());
+        LogWin32Error(replaceExisting ? "Replace project file" : "Create project file", GetLastError());
         DeleteFileW(tempPath);
         return false;
     }
