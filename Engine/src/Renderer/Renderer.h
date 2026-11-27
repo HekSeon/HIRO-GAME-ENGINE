@@ -12,6 +12,7 @@ struct SceneFrame
 {
     ClearColor background;
     std::array<float, 2> meshPosition{};
+    float meshScale = 1.0f;
 };
 enum class GraphicsApi { Direct3D11, Direct3D12 };
 

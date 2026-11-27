@@ -52,6 +52,7 @@ private:
     {
         std::array<int, 3> tint;
         std::array<int, 2> position;
+        int scale;
         bool operator==(const SceneEdit&) const = default;
     };
     SceneEdit CurrentSceneEdit() const;
@@ -89,6 +90,7 @@ private:
     std::array<HWND, 3> m_inspectorLabels{};
     std::array<int, 3> m_backgroundTint{};
     std::array<int, 2> m_meshPosition{};
+    int m_meshScale = DefaultMeshScale;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     HMENU m_fileMenu = nullptr;

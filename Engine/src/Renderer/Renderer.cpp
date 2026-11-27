@@ -81,7 +81,7 @@ bool D3D11Renderer::Render(const SceneFrame& frame)
     constexpr UINT offset = 0;
     auto* transform = m_transform.Get();
     // Direct3D 11 constant-buffer storage is aligned to a full 16-byte register.
-    const float position[4]{frame.meshPosition[0], frame.meshPosition[1], 0, 0};
+    const float position[4]{frame.meshPosition[0], frame.meshPosition[1], frame.meshScale, 0};
     context->UpdateSubresource(transform, 0, nullptr, position, 0, 0);
     context->VSSetConstantBuffers(0, 1, &transform);
     context->ClearRenderTargetView(target, frame.background.data());

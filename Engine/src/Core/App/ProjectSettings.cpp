@@ -62,8 +62,10 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     // Older version 1 projects use the defaults for missing fields.
     constexpr std::string_view tintKey = "background_tint=";
     constexpr std::string_view positionKey = "mesh_position=";
+    constexpr std::string_view scaleKey = "mesh_scale=";
     bool hasTint = false;
     bool hasPosition = false;
+    bool hasScale = false;
     std::string line;
     while (std::getline(file, line))
     {
@@ -76,6 +78,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         else if (!hasPosition && field.starts_with(positionKey) &&
             ParseComponents(field.substr(positionKey.size()), loaded.meshPosition, -MaxPositionPercent, MaxPositionPercent))
             hasPosition = true;
+        else if (!hasScale && field.starts_with(scaleKey))
+        {
+            std::array<int, 1> scale{};
+            if (!ParseComponents(field.substr(scaleKey.size()), scale, MinMeshScale, MaxMeshScale))
+                return false;
+            loaded.meshScale = scale[0];
+            hasScale = true;
+        }
         else
             return false;
     }
@@ -100,7 +110,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     file << "hiro=1\nrenderer=" << (settings.graphicsApi == GraphicsApi::Direct3D11 ? "dx11" : "dx12")
          << "\nbackground_tint=" << settings.backgroundTint[0] << ',' << settings.backgroundTint[1]
          << ',' << settings.backgroundTint[2] << "\nmesh_position="
-         << settings.meshPosition[0] << ',' << settings.meshPosition[1] << '\n';
+         << settings.meshPosition[0] << ',' << settings.meshPosition[1]
+         << "\nmesh_scale=" << settings.meshScale << '\n';
     file.close();
     if (!file)
     {
@@ -131,8 +142,8 @@ ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint)
 }
 
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
-    const std::array<int, 2>& position)
+    const std::array<int, 2>& position, int scale)
 {
-    return {ApplyBackgroundTint(color, tint), {position[0] / 100.0f, position[1] / 100.0f}};
+    return {ApplyBackgroundTint(color, tint), {position[0] / 100.0f, position[1] / 100.0f}, scale / 100.0f};
 }
 }

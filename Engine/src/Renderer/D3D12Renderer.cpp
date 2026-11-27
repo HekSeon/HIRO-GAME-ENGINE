@@ -176,7 +176,7 @@ bool D3D12Renderer::Render(const SceneFrame& frame)
     m_commands->ResourceBarrier(1, &transition);
     m_commands->ClearRenderTargetView(target, frame.background.data(), 0, nullptr);
     m_commands->SetGraphicsRootSignature(m_rootSignature.Get());
-    const float position[4]{frame.meshPosition[0], frame.meshPosition[1], 0, 0};
+    const float position[4]{frame.meshPosition[0], frame.meshPosition[1], frame.meshScale, 0};
     m_commands->SetGraphicsRoot32BitConstants(0, 4, position, 0);
     m_commands->OMSetRenderTargets(1, &target, FALSE, nullptr);
     m_commands->RSSetViewports(1, &m_viewport);
