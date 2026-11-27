@@ -12,6 +12,14 @@
 #include <hostfxr.h>
 #include <nethost.h>
 
+namespace
+{
+void __cdecl WriteManagedLog(Hiro::LogLevel level, const char* message)
+{
+    Hiro::WriteLog(level, message);
+}
+}
+
 bool ManagedGame::Initialize()
 {
     // Resolve the game assembly relative to the executable instead of the working directory.
@@ -81,6 +89,19 @@ bool ManagedGame::Initialize()
     }
 
     const auto loadAssembly = reinterpret_cast<load_assembly_and_get_function_pointer_fn>(loaderAddress);
+    void* logAddress = nullptr;
+    status = loadAssembly(assembly.c_str(), L"Hiro.Engine.Log, Hiro.Game", L"InitializeFromNative",
+        UNMANAGEDCALLERSONLY_METHOD, nullptr, &logAddress);
+    if (status != 0 || !logAddress)
+    {
+        Hiro::LogError(std::format("Could not bind the C# log sink (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
+        return false;
+    }
+    using LogCallback = void(__cdecl*)(Hiro::LogLevel, const char*);
+    using InitializeLog = void(__cdecl*)(LogCallback);
+    reinterpret_cast<InitializeLog>(logAddress)(WriteManagedLog);
+
     void* updateAddress = nullptr;
     status = loadAssembly(assembly.c_str(), L"Hiro.Game.BackgroundScript, Hiro.Game", L"Update",
         UNMANAGEDCALLERSONLY_METHOD, nullptr, &updateAddress);

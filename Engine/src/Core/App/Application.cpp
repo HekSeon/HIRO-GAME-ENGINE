@@ -113,7 +113,9 @@ void DrawConsoleLine(const DRAWITEMSTRUCT& item)
     SendMessageW(item.hwndItem, LB_GETTEXT, item.itemID, reinterpret_cast<LPARAM>(text.data()));
 
     SetBkMode(item.hDC, TRANSPARENT);
-    SetTextColor(item.hDC, item.itemData ? RGB(255, 104, 104) : RGB(221, 223, 226));
+    const auto level = static_cast<LogLevel>(item.itemData);
+    SetTextColor(item.hDC, level == LogLevel::Error ? RGB(255, 104, 104) :
+        level == LogLevel::Warning ? EditorAccent : RGB(221, 223, 226));
     const auto previousFont = SelectObject(item.hDC, GetStockObject(ANSI_FIXED_FONT));
     RECT bounds = item.rcItem;
     bounds.left += 8;
@@ -849,9 +851,9 @@ void Application::RefreshConsole(bool force)
     SendMessageW(m_console, LB_RESETCONTENT, 0, 0);
     for (const auto& entry : *history)
     {
-        if (m_consoleErrorsOnly && !entry.error)
+        if (m_consoleErrorsOnly && entry.level != LogLevel::Error)
             continue;
-        const std::string line = (entry.error ? "[ERROR] " : "[INFO] ") + entry.message;
+        const std::string line = LogPrefix(entry.level) + entry.message;
         const int size = MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, nullptr, 0);
         if (size <= 0)
             continue;
@@ -859,7 +861,7 @@ void Application::RefreshConsole(bool force)
         MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, text.data(), size);
         const auto index = SendMessageW(m_console, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
         if (index >= 0)
-            SendMessageW(m_console, LB_SETITEMDATA, index, entry.error);
+            SendMessageW(m_console, LB_SETITEMDATA, index, static_cast<LPARAM>(entry.level));
     }
     const auto count = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
     RECT bounds{};
@@ -1394,10 +1396,13 @@ bool Application::HasReachedGoal(const std::array<float, 2>& offset) const
 }
 bool Application::TestPreviewControls()
 {
+    LogWarning("Editor warning smoke test.");
     LogError("Editor console smoke test.");
     RefreshConsole();
     const auto count = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
-    if (count < 2 || SendMessageW(m_console, LB_GETITEMDATA, count - 1, 0) != 1)
+    if (count < 3 ||
+        SendMessageW(m_console, LB_GETITEMDATA, count - 2, 0) != static_cast<LRESULT>(LogLevel::Warning) ||
+        SendMessageW(m_console, LB_GETITEMDATA, count - 1, 0) != static_cast<LRESULT>(LogLevel::Error))
         return false;
 
     const auto send = [&](Command command) { SendMessageW(m_window, WM_COMMAND, command, 0); };
@@ -1406,7 +1411,7 @@ bool Application::TestPreviewControls()
     if (errors == 0 || errors >= count)
         return false;
     for (LRESULT index = 0; index < errors; ++index)
-        if (SendMessageW(m_console, LB_GETITEMDATA, index, 0) != 1)
+        if (SendMessageW(m_console, LB_GETITEMDATA, index, 0) != static_cast<LRESULT>(LogLevel::Error))
             return false;
     send(ToggleConsoleErrors);
     if (SendMessageW(m_console, LB_GETCOUNT, 0, 0) != count)

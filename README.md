@@ -39,6 +39,20 @@ C++ gameplay code can include `<Hiro/Camera2D.h>` and adjust the camera in `Hiro
 
 With C# enabled, `Hiro.Game.BackgroundScript.UpdateCamera` in `Game/Managed/BackgroundScript.cs` receives the camera after the C++ callback. Use its `ref Camera2D` argument to update `X`, `Y`, or `ZoomPercent` before rendering. Rebuild Hiro to load the updated assembly.
 
+## Log from gameplay code
+
+C# code can import `Hiro.Engine` to write to the editor console and terminal:
+
+```csharp
+using Hiro.Engine;
+
+Log.Info("Player spawned.");
+Log.Warning("Spawn point is obstructed.");
+Log.Error("Could not load the player.");
+```
+
+The editor and terminal show warnings in yellow and errors in red. The editor's **Errors only** filter shows error entries.
+
 To change the saved zoom in the editor, select **Edit → Engine Settings → Camera Zoom** and save the project. The presets preserve the camera center.
 
 ## Export an edited game

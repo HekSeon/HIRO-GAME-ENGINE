@@ -34,9 +34,21 @@ inline void InitializeConsole()
         freopen_s(&stream, "CONOUT$", "w+", stderr);
 }
 
+enum class LogLevel { Info, Error, Warning };
+
+inline const char* LogPrefix(LogLevel level)
+{
+    switch (level)
+    {
+    case LogLevel::Error: return "[ERROR] ";
+    case LogLevel::Warning: return "[WARNING] ";
+    default: return "[INFO] ";
+    }
+}
+
 struct LogEntry
 {
-    bool error;
+    LogLevel level;
     std::string message;
 };
 
@@ -47,10 +59,10 @@ inline std::deque<LogEntry> LogHistory;
 inline std::uint64_t LogRevision = 0;
 
 // The caller holds LogMutex so terminal output and editor history have the same order.
-inline void RecordLog(bool error, const char* message)
+inline void RecordLog(LogLevel level, const char* message)
 {
     constexpr size_t maxEntries = 128;
-    LogHistory.push_back({error, message});
+    LogHistory.push_back({level, message});
     if (LogHistory.size() > maxEntries)
         LogHistory.pop_front();
     ++LogRevision;
@@ -75,34 +87,33 @@ inline void ClearLogHistory()
     ++Detail::LogRevision;
 }
 
-inline void LogInfo(const char* message)
+inline void WriteLog(LogLevel level, const char* message)
 {
     const std::lock_guard lock(Detail::LogMutex);
-    Detail::RecordLog(false, message);
-    std::fprintf(stdout, "[INFO] %s\n", message);
-    std::fflush(stdout);
-}
-
-inline void LogError(const char* message)
-{
-    const std::lock_guard lock(Detail::LogMutex);
-    Detail::RecordLog(true, message);
-    const int descriptor = _fileno(stderr);
+    Detail::RecordLog(level, message);
+    FILE* stream = level == LogLevel::Info ? stdout : stderr;
+    const int descriptor = _fileno(stream);
     const HANDLE console = descriptor >= 0
         ? reinterpret_cast<HANDLE>(_get_osfhandle(descriptor))
         : INVALID_HANDLE_VALUE;
     CONSOLE_SCREEN_BUFFER_INFO previous{};
-    // Files and pipes receive plain text. Restore the console attributes after each error.
-    const bool colored = GetConsoleScreenBufferInfo(console, &previous) &&
+    // Files and pipes receive plain text. Restore console attributes after colored output.
+    const WORD color = FOREGROUND_RED | FOREGROUND_INTENSITY |
+        (level == LogLevel::Warning ? FOREGROUND_GREEN : 0);
+    const bool colored = level != LogLevel::Info && GetConsoleScreenBufferInfo(console, &previous) &&
         SetConsoleTextAttribute(console, static_cast<WORD>(
             (previous.wAttributes & ~(FOREGROUND_RED | FOREGROUND_GREEN |
-                FOREGROUND_BLUE | FOREGROUND_INTENSITY)) | FOREGROUND_RED | FOREGROUND_INTENSITY));
+                FOREGROUND_BLUE | FOREGROUND_INTENSITY)) | color));
 
-    std::fprintf(stderr, "[ERROR] %s\n", message);
-    std::fflush(stderr);
+    std::fprintf(stream, "%s%s\n", LogPrefix(level), message);
+    std::fflush(stream);
     if (colored)
         SetConsoleTextAttribute(console, previous.wAttributes);
 }
+
+inline void LogInfo(const char* message) { WriteLog(LogLevel::Info, message); }
+inline void LogWarning(const char* message) { WriteLog(LogLevel::Warning, message); }
+inline void LogError(const char* message) { WriteLog(LogLevel::Error, message); }
 
 inline bool CheckHResult(const char* operation, HRESULT result)
 {
