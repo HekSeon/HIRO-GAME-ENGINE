@@ -45,7 +45,7 @@ enum Command : UINT
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
-    RunProject, SelectOpenGL, SelectVulkan
+    RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -197,6 +197,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(edit, MF_STRING, AddTriangle, L"Add &Triangle");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RemoveTriangle, L"Remove Selected Mesh");
     AppendMenuW(edit, MF_STRING, AddQuad, L"Add &Quad");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, DuplicateMesh, L"&Duplicate Mesh\tCtrl+D");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settingsMenu), L"Engine Settings");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
@@ -218,6 +219,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         {FVIRTKEY | FCONTROL | FSHIFT, 'S', SaveProjectAs},
         {FVIRTKEY | FCONTROL, 'Z', UndoScene},
         {FVIRTKEY | FCONTROL, 'Y', RedoScene},
+        {FVIRTKEY | FCONTROL, 'D', DuplicateMesh},
         {FVIRTKEY, VK_F6, RunProject}
     };
     m_shortcuts = CreateAcceleratorTableW(shortcuts, static_cast<int>(std::size(shortcuts)));
@@ -904,6 +906,8 @@ void Application::ShowInspectorSelection()
         (m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_editMenu, AddQuad, MF_BYCOMMAND |
         (m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_editMenu, DuplicateMesh, MF_BYCOMMAND |
+        (m_sceneSelection != 0 && m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_editMenu, RemoveTriangle, MF_BYCOMMAND |
         (m_sceneSelection > 1 ? MF_ENABLED : MF_GRAYED));
     SetWindowTextW(m_inspectorTitle, m_sceneSelection == 0 ? L"Background tint" :
@@ -1417,12 +1421,26 @@ void Application::HandleCommand(UINT command)
     }
     case AddTriangle:
     case AddQuad:
+    case DuplicateMesh:
     case RemoveTriangle:
     {
         if (m_dragEdit)
             ReleaseCapture();
         const auto previous = CurrentSceneEdit();
-        if (command != RemoveTriangle && m_extraMeshes.size() < MaxSceneMeshes - 1)
+        if (command == DuplicateMesh && m_sceneSelection != 0 && m_extraMeshes.size() < MaxSceneMeshes - 1)
+        {
+            auto copy = SelectedMesh();
+            // Offset the duplicate inward when the original is near the right or top boundary.
+            constexpr int separation = 20;
+            for (auto& coordinate : copy.position)
+                coordinate += coordinate <= MaxPositionPercent - separation ? separation : -separation;
+            const auto source = std::uint32_t{1} << (m_sceneSelection - 1);
+            m_extraMeshes.push_back(copy);
+            if (m_obstacles & source)
+                m_obstacles |= std::uint32_t{1} << m_extraMeshes.size();
+            m_sceneSelection = m_extraMeshes.size() + 1;
+        }
+        else if ((command == AddTriangle || command == AddQuad) && m_extraMeshes.size() < MaxSceneMeshes - 1)
         {
             m_extraMeshes.push_back({{40, 25}, 60, 0,
                 command == AddQuad ? MeshShape::Quad : MeshShape::Triangle});
