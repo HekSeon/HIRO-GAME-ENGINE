@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "BackgroundScript.h"
+#include "PlayerController.h"
 #include "Core/App/Application.h"
 #include "Core/App/SceneCollision.h"
 #include "Core/Windows/KeyboardInput.h"
@@ -167,16 +168,14 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     };
     std::array<float, 2> offset{};
     float previousElapsed = 0.0f;
-    float verticalSpeed = 0.0f;
-    bool jumpHeld = false;
+    Hiro::SamplePlatformer::PlayerController platformerPlayer;
     bool reachedGoal = false;
     const auto resetMovement = [&]
     {
         offset = {};
         reachedGoal = false;
         previousElapsed = 0.0f;
-        verticalSpeed = 0.0f;
-        jumpHeld = false;
+        platformerPlayer = {};
         Hiro::GameplayKeyboard.Clear();
     };
     const auto updateMovement = [&](float elapsed, bool focused, float speed, bool platformer,
@@ -192,20 +191,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         {
             const auto [horizontal, vertical] = Hiro::GameplayKeyboard.Direction();
             if (platformer)
-            {
-                // Probe just below the player; only a pressed edge can launch a grounded jump.
-                const bool jump = vertical > 0.0f;
-                const std::array footProbe{offset[0], offset[1] - 0.001f};
-                if (jump && !jumpHeld && resolve(offset, footProbe)[1] > footProbe[1])
-                    verticalSpeed = 1.65f;
-                jumpHeld = jump;
-                verticalSpeed -= 3.8f * delta;
-                const std::array desired{Hiro::Game::MoveHorizontal(offset[0], horizontal, delta * speed),
-                    offset[1] + verticalSpeed * delta};
-                offset = resolve(offset, desired);
-                if (offset[1] != desired[1])
-                    verticalSpeed = 0.0f;
-            }
+                offset = platformerPlayer.Step(offset, horizontal, Hiro::GameplayKeyboard.JumpPressed(), delta, speed, resolve);
             else
                 offset = resolve(offset, advanceMovement(offset, horizontal, vertical, delta * speed));
             if (atGoal(offset))

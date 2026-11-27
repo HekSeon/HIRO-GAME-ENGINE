@@ -26,6 +26,9 @@ constexpr int SceneWidth = 160;
 constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
+constexpr int TransportButtonWidth = 76;
+constexpr int TransportButtonSpacing = 6;
+constexpr int TransportWidth = 3 * TransportButtonWidth + 2 * TransportButtonSpacing;
 constexpr int ConsoleHeight = 112;
 constexpr int EditorHeight = ToolbarHeight + ViewportHeight + ConsoleHeight;
 constexpr int MinEditorWidth = 960;
@@ -256,19 +259,17 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
 
-    constexpr int buttonWidth = 76;
-    constexpr int buttonSpacing = 6;
-    const int left = (EditorWidth - (3 * buttonWidth + 2 * buttonSpacing)) / 2;
+    const int left = (EditorWidth - TransportWidth) / 2;
     const auto createButton = [&](const wchar_t* text, Command command, int index)
     {
         return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            left + index * (buttonWidth + buttonSpacing), 7, buttonWidth, 28, m_window,
+            left + index * (TransportButtonWidth + TransportButtonSpacing), 7, TransportButtonWidth, 28, m_window,
             reinterpret_cast<HMENU>(static_cast<UINT_PTR>(command)), instance, nullptr);
     };
     m_play = createButton(L"Play", Play, 0);
     m_pause = createButton(L"Pause", Pause, 1);
     m_stop = createButton(L"Stop", Stop, 2);
-    m_previewStatus = CreateWindowExW(0, L"STATIC", EditorVersion, WS_CHILD | WS_VISIBLE | SS_RIGHT,
+    m_previewStatus = CreateWindowExW(0, L"STATIC", EditorVersion, WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
         EditorWidth - 335, 12, 320, 22, m_window, nullptr, instance, nullptr);
     const HWND logo = CreateWindowExW(0, L"STATIC", L"HE", WS_CHILD | WS_VISIBLE | SS_CENTER,
         8, 12, 32, 22, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(LogoId)), instance, nullptr);
@@ -297,7 +298,7 @@ void Application::CaptureLayout()
     // Record child rectangles once, so repeated resizes never accumulate rounding errors.
     for (HWND child = GetWindow(m_window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
-        if (child == m_viewport)
+        if (child == m_viewport || child == m_play || child == m_pause || child == m_stop || child == m_previewStatus)
             continue;
         RECT original{};
         GetWindowRect(child, &original);
@@ -317,7 +318,8 @@ void Application::LayoutEditor()
 
     if (m_dragEdit)
         ReleaseCapture();
-    const int horizontal = client.right - EditorWidth;
+    const int clientWidth = client.right;
+    const int horizontal = clientWidth - EditorWidth;
     const int vertical = client.bottom - EditorHeight;
     for (const auto& control : m_layout)
     {
@@ -326,9 +328,7 @@ void Application::LayoutEditor()
         int x = original.left;
         int y = original.top;
         int width = original.right - original.left;
-        if (child == m_play || child == m_pause || child == m_stop)
-            x += horizontal / 2;
-        else if (child == m_previewStatus || x >= SceneWidth + ViewportWidth)
+        if (x >= SceneWidth + ViewportWidth)
             x += horizontal;
         if (y >= ToolbarHeight + ViewportHeight)
             y += vertical;
@@ -336,6 +336,17 @@ void Application::LayoutEditor()
             width += horizontal;
         SetWindowPos(child, nullptr, x, y, width, original.bottom - original.top, SWP_NOZORDER | SWP_NOACTIVATE);
     }
+    const int transportLeft = (clientWidth - TransportWidth) / 2;
+    int x = transportLeft;
+    for (const HWND button : {m_play, m_pause, m_stop})
+    {
+        SetWindowPos(button, nullptr, x, 7, TransportButtonWidth, 28, SWP_NOZORDER | SWP_NOACTIVATE);
+        x += TransportButtonWidth + TransportButtonSpacing;
+    }
+    // Reserve a separate area to the right so status text cannot cover the transport buttons.
+    const int statusLeft = (std::max)(clientWidth - 335, x + 6);
+    SetWindowPos(m_previewStatus, nullptr, statusLeft, 12, (std::max)(0, clientWidth - 15 - statusLeft),
+        22, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_viewport, nullptr, SceneWidth, ToolbarHeight, ViewportWidth + horizontal,
         ViewportHeight + vertical, SWP_NOZORDER | SWP_NOACTIVATE);
 }
@@ -1188,7 +1199,11 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     if (message == WM_LBUTTONDOWN)
     {
         if (app.m_playback != Playback::Stopped)
+        {
+            if (app.IsPlaying())
+                SetFocus(window);
             return 0;
+        }
         RECT bounds{};
         GetClientRect(window, &bounds);
         const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
@@ -1452,9 +1467,11 @@ void Application::HandleCommand(UINT command)
         if (m_playback != Playback::Playing)
         {
             if (m_playback == Playback::Stopped)
-                LogInfo("Play started. Use the arrow keys to move the player mesh.");
+                LogInfo(IsPlatformer() ? "Play started. Use A/D or Left/Right to move, and Space, W or Up to jump." :
+                    "Play started. Use the arrow keys to move the player mesh.");
             m_playStarted = Clock::now();
             m_playback = Playback::Playing;
+            SetFocus(m_viewport);
         }
         break;
     case Pause:

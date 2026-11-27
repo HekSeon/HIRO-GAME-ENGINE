@@ -20,18 +20,26 @@ public:
                 m_restart = true;
             return true;
         }
-        if (message.wParam < VK_LEFT || message.wParam > VK_DOWN)
+        if (message.wParam >= m_keys.size())
             return false;
-
-        m_arrows[message.wParam - VK_LEFT] = message.message == WM_KEYDOWN;
-        return true;
+        switch (message.wParam)
+        {
+        case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN:
+        case 'A': case 'D': case 'W': case 'S': case VK_SPACE:
+            m_keys[message.wParam] = message.message == WM_KEYDOWN;
+            return true;
+        default:
+            return false;
+        }
     }
 
     std::array<float, 2> Direction() const
     {
-        const auto down = [&](unsigned key) { return static_cast<float>(m_arrows[key - VK_LEFT]); };
-        return {down(VK_RIGHT) - down(VK_LEFT), down(VK_UP) - down(VK_DOWN)};
+        return {static_cast<float>(m_keys[VK_RIGHT] || m_keys['D']) - (m_keys[VK_LEFT] || m_keys['A']),
+            static_cast<float>(m_keys[VK_UP] || m_keys['W']) - (m_keys[VK_DOWN] || m_keys['S'])};
     }
+
+    bool JumpPressed() const { return m_keys[VK_UP] || m_keys['W'] || m_keys[VK_SPACE]; }
 
     bool TakeRestart()
     {
@@ -42,12 +50,12 @@ public:
 
     void Clear()
     {
-        m_arrows.fill(false);
+        m_keys.fill(false);
         m_restart = false;
     }
 
 private:
-    std::array<bool, 4> m_arrows{};
+    std::array<bool, 256> m_keys{};
     bool m_restart = false;
 };
 

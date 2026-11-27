@@ -29,7 +29,7 @@ Use the arrow keys to steer the triangle around the wall and reach the square on
 
 ## Play the sample platformer
 
-Open `SamplePlatformer/Sample.hiro` from the editor or pass it to `HIROEngine.exe --project`. Use **Left** and **Right** to move, **Up** to jump and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
+Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass it to `HIROEngine.exe --project`. Use **A/D** or **Left/Right** to move, **Space**, **W** or **Up** to jump, and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
 
 Hold **Shift** while dragging a mesh in the stopped editor viewport to move it along one axis.
 
