@@ -1851,6 +1851,35 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
     return true;
 }
 
+bool Application::ZoomViewportAt(POINT screenPoint, int wheelDelta)
+{
+    if (IsPreviewActive() || m_dragEdit || !m_viewport)
+        return false;
+    ScreenToClient(m_viewport, &screenPoint);
+    RECT bounds{};
+    GetClientRect(m_viewport, &bounds);
+    const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
+    if (!PtInRect(&scene, screenPoint))
+        return false;
+
+    constexpr int zoomPerNotch = 10;
+    const int next = std::clamp(m_camera.zoomPercent + MulDiv(wheelDelta, zoomPerNotch, WHEEL_DELTA),
+        Camera2D::MinZoom, Camera2D::MaxZoom);
+    if (next == m_camera.zoomPercent)
+        return true;
+    const std::array clip{
+        2.0f * (screenPoint.x - scene.left) / (scene.right - scene.left) - 1.0f,
+        1.0f - 2.0f * (screenPoint.y - scene.top) / (scene.bottom - scene.top)};
+    // Preserve the world point under the cursor, subject to the saved camera bounds.
+    const float centerAdjustment = 100.0f / m_camera.Zoom() - 10000.0f / next;
+    for (std::size_t axis = 0; axis < clip.size(); ++axis)
+        m_camera.position[axis] = std::clamp(m_camera.position[axis] +
+            static_cast<int>(std::lround(clip[axis] * centerAdjustment)), -Camera2D::CenterLimit, Camera2D::CenterLimit);
+    m_camera.zoomPercent = next;
+    UpdateProjectControls();
+    return true;
+}
+
 LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam, UINT_PTR subclass, DWORD_PTR data)
 {
@@ -1858,6 +1887,8 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     if (message == WM_NCHITTEST)
         return HTCLIENT;
     const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+    if (message == WM_MOUSEWHEEL && app.ZoomViewportAt(cursor, GET_WHEEL_DELTA_WPARAM(wParam)))
+        return 0;
     if (message == WM_LBUTTONDOWN)
     {
         if (app.m_playback != Playback::Stopped)
@@ -2010,6 +2041,9 @@ void Application::StartReloadedPreview()
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (message.message == WM_MOUSEWHEEL && ZoomViewportAt(
+        {GET_X_LPARAM(message.lParam), GET_Y_LPARAM(message.lParam)}, GET_WHEEL_DELTA_WPARAM(message.wParam)))
+        return true;
     if (m_keyCapture >= 0 && (message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN))
     {
         const int key = static_cast<int>(message.wParam);

@@ -75,6 +75,7 @@ private:
     bool PrepareEditorPlay();
     enum class BuildState { Idle, Building, Cached, Succeeded, Failed };
     void ShowBuildState(BuildState state);
+    bool ZoomViewportAt(POINT screenPoint, int wheelDelta);
     bool LaunchSavedProject(const std::filesystem::path& executable);
     void ExportSavedProject();
     bool ChooseSavedVersion(const wchar_t* title);
