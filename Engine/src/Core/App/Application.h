@@ -68,6 +68,8 @@ private:
     void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
     void RunSavedProject();
+    void BuildAndPlay();
+    void LaunchSavedProject(const std::filesystem::path& executable, HANDLE* running = nullptr);
     void ExportSavedProject();
     bool ChooseSavedVersion(const wchar_t* title);
     bool ConfirmProjectChange();
@@ -107,6 +109,7 @@ private:
     bool HandlePanelResize(UINT message, LPARAM lParam);
 
     HWND m_window = nullptr;
+    HANDLE m_builtGame = nullptr;
     HACCEL m_shortcuts = nullptr;
     bool m_titleDirty = false;
     HWND m_viewport = nullptr;

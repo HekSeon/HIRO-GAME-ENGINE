@@ -47,6 +47,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     Engine/src Game/Native SamplePlatformer/Assets "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>
+    HIRO_SOURCE_DIR=L"${CMAKE_CURRENT_SOURCE_DIR}"
+    HIRO_CMAKE_EXE=L"${CMAKE_COMMAND}"
     HIRO_VERSION=L"${PROJECT_VERSION}")
 
 # Both Direct3D backends use DXGI for their swap chains.

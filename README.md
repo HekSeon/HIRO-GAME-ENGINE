@@ -33,6 +33,8 @@ Use the arrow keys to steer the triangle around the wall and reach the square on
 
 ## Play the sample platformer
 
+After editing gameplay code in the Hiro source workspace, choose **File → Build & Play** or press **F7**. Hiro shows compilation progress and opens the rebuilt game in a separate window. If the source inputs match the last successful build, Hiro reuses that build. Compilation errors are recorded under `build/editor-preview` in `build.log`. The center Play button continues to preview the code already loaded in the editor.
+
 Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass it to `HIROEngine.exe --project`. Use **A/D** or **Left/Right** to move, **Space**, **W** or **Up** to jump, and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
 
 While stopped, drag **Player.cs** or **Player.cpp** from Assets onto the Player row in Scene or into its Inspector. The Inspector shows the assigned script, speed and jump height as percentages, and separate move-left, move-right and jump bindings. Enter letters, digits, arrow names, Space, or **Auto** for the default keys. **R** is reserved for restart. Save the project to keep the assignment and values. The bundled scripts are compiled when Hiro builds. A build with C# disabled uses the native controller.
