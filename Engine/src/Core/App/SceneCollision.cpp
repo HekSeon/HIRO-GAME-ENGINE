@@ -7,18 +7,10 @@
 
 namespace Hiro
 {
-namespace
-{
-struct Bounds
-{
-    std::array<float, 2> low;
-    std::array<float, 2> high;
-};
-
-Bounds MeshBounds(const MeshDraw& mesh)
+MeshBounds GetMeshBounds(const MeshDraw& mesh)
 {
     constexpr float infinity = std::numeric_limits<float>::infinity();
-    Bounds bounds{{infinity, infinity}, {-infinity, -infinity}};
+    MeshBounds bounds{{infinity, infinity}, {-infinity, -infinity}};
     const auto range = GetMeshRange(mesh.shape);
     const float cosine = std::cos(mesh.meshRotation);
     const float sine = std::sin(mesh.meshRotation);
@@ -36,7 +28,6 @@ Bounds MeshBounds(const MeshDraw& mesh)
     }
     return bounds;
 }
-}
 
 std::array<float, 2> ResolveSceneMovement(const SceneFrame& frame, size_t player, std::uint32_t obstacles,
     std::array<float, 2> offset, const std::array<float, 2>& desired)
@@ -44,7 +35,7 @@ std::array<float, 2> ResolveSceneMovement(const SceneFrame& frame, size_t player
     if (offset == desired)
         return desired;
 
-    const auto body = MeshBounds(frame.meshes[player]);
+    const auto body = GetMeshBounds(frame.meshes[player]);
     // Sweep one axis at a time so diagonal motion can slide along a wall.
     for (size_t axis = 0; axis < offset.size(); ++axis)
     {
@@ -58,7 +49,7 @@ std::array<float, 2> ResolveSceneMovement(const SceneFrame& frame, size_t player
             if (index == player || !(obstacles & (std::uint32_t{1} << index)))
                 continue;
 
-            const auto wall = MeshBounds(frame.meshes[index]);
+            const auto wall = GetMeshBounds(frame.meshes[index]);
             if (body.high[cross] + offset[cross] <= wall.low[cross] ||
                 body.low[cross] + offset[cross] >= wall.high[cross])
                 continue;
@@ -80,8 +71,8 @@ bool ReachedSceneGoal(const SceneFrame& frame, size_t player, int goal, const st
 {
     if (goal < 0 || static_cast<size_t>(goal) == player)
         return false;
-    const auto body = MeshBounds(frame.meshes[player]);
-    const auto target = MeshBounds(frame.meshes[goal]);
+    const auto body = GetMeshBounds(frame.meshes[player]);
+    const auto target = GetMeshBounds(frame.meshes[goal]);
     for (size_t axis = 0; axis < offset.size(); ++axis)
     {
         if (body.high[axis] + offset[axis] <= target.low[axis] ||

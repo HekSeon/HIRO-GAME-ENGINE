@@ -72,7 +72,7 @@ enum Command : UINT
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
-    ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera
+    ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -266,6 +266,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING | MF_CHECKED, ToggleViewportGrid, L"Viewport &Grid");
     AppendMenuW(window, MF_STRING, ToggleViewportSnap, L"&Snap to Grid");
     AppendMenuW(window, MF_STRING, ResetViewportCamera, L"Reset Camera View");
+    AppendMenuW(window, MF_STRING, FrameSelected, L"&Frame Selected\tCtrl+F");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
     if (!SetMenu(m_window, menu))
     {
@@ -287,6 +288,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         {FVIRTKEY | FCONTROL, 'Z', UndoScene},
         {FVIRTKEY | FCONTROL, 'Y', RedoScene},
         {FVIRTKEY | FCONTROL, 'D', DuplicateMesh},
+        {FVIRTKEY | FCONTROL, 'F', FrameSelected},
         {FVIRTKEY, VK_F6, RunProject}
     };
     m_shortcuts = CreateAcceleratorTableW(shortcuts, static_cast<int>(std::size(shortcuts)));
@@ -2417,6 +2419,22 @@ void Application::HandleCommand(UINT command)
             if (m_cameraPanOrigin)
                 ReleaseCapture();
             m_camera = {};
+            UpdateProjectControls();
+        }
+        return;
+    case FrameSelected:
+        if (!IsPreviewActive() && m_sceneSelection != 0 && !m_dragEdit && !m_cameraPanOrigin)
+        {
+            const auto frame = BuildSceneFrame({}, m_backgroundTint, SelectedMesh(), {});
+            const auto bounds = GetMeshBounds(frame.meshes.front());
+            for (std::size_t axis = 0; axis < m_camera.position.size(); ++axis)
+                m_camera.position[axis] = std::clamp(
+                    static_cast<int>(std::lround(50.0f * (bounds.low[axis] + bounds.high[axis]))),
+                    -Camera2D::CenterLimit, Camera2D::CenterLimit);
+            const float extent = (std::max)(bounds.high[0] - bounds.low[0], bounds.high[1] - bounds.low[1]);
+            // Target 65% of the viewport to leave room around the selected mesh.
+            m_camera.zoomPercent = std::clamp(static_cast<int>(std::lround(130.0f / extent)),
+                Camera2D::MinZoom, Camera2D::MaxZoom);
             UpdateProjectControls();
         }
         return;
