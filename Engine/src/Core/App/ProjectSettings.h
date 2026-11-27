@@ -37,6 +37,8 @@ struct PlayerControls
     bool operator==(const PlayerControls&) const = default;
 };
 
+enum class GoalScript { FollowPlayer, Native, Managed, None };
+
 inline bool IsPlayerKey(int key)
 {
     return key == 0 || key == VK_SPACE || (key >= VK_LEFT && key <= VK_DOWN) ||
@@ -61,6 +63,8 @@ struct ProjectSettings
     bool platformer = false;
     bool managedPlayer = false;
     PlayerControls playerControls;
+    bool playerScriptRemoved = false;
+    GoalScript goalScript = GoalScript::FollowPlayer;
     bool operator==(const ProjectSettings&) const = default;
 };
 

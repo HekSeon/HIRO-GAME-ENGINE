@@ -60,7 +60,7 @@ enum Command : UINT
     SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
-    PlayerRightField, PlayerJumpKeyField
+    PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -156,6 +156,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
     m_managedPlayer = settings.managedPlayer;
+    m_playerScriptRemoved = settings.playerScriptRemoved;
+    m_goalScript = settings.goalScript;
     m_playerControls = settings.playerControls;
     m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
@@ -382,7 +384,9 @@ void Application::LayoutEditor()
             if (x >= SceneWidth + ViewportWidth)
             {
                 x += inspectorLeft - SceneWidth - ViewportWidth;
-                if (std::ranges::find(m_playerFieldLabels, child) == m_playerFieldLabels.end())
+                if (child == m_removeScript || std::ranges::find(m_keyCaptureButtons, child) != m_keyCaptureButtons.end())
+                    x += m_inspectorWidth - InspectorWidth;
+                else if (std::ranges::find(m_playerFieldLabels, child) == m_playerFieldLabels.end())
                     width += m_inspectorWidth - InspectorWidth;
             }
             else if (x < SceneWidth)
@@ -540,7 +544,8 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh ||
         m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent ||
         m_savedSettings.camera != m_camera || m_savedSettings.managedPlayer != m_managedPlayer ||
-        m_savedSettings.playerControls != m_playerControls;
+        m_savedSettings.playerControls != m_playerControls || m_savedSettings.playerScriptRemoved != m_playerScriptRemoved ||
+        m_savedSettings.goalScript != m_goalScript;
 }
 
 void Application::UpdateProjectTitle()
@@ -558,7 +563,8 @@ bool Application::SaveCurrentProject()
     ReadPlayerFields();
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
         m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
-        m_primaryMesh.name, m_playerSpeedPercent, m_camera, IsPlatformer(), m_managedPlayer, m_playerControls};
+        m_primaryMesh.name, m_playerSpeedPercent, m_camera, IsPlatformer(), m_managedPlayer, m_playerControls,
+        m_playerScriptRemoved, m_goalScript};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -692,6 +698,8 @@ void Application::ChooseProject(ProjectDialog action)
             settings.platformer = IsPlatformer();
             settings.managedPlayer = m_managedPlayer;
             settings.playerControls = m_playerControls;
+            settings.playerScriptRemoved = m_playerScriptRemoved;
+            settings.goalScript = m_goalScript;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -711,6 +719,8 @@ void Application::ChooseProject(ProjectDialog action)
     m_projectPath = path;
     m_savedSettings = settings;
     m_managedPlayer = settings.managedPlayer;
+    m_playerScriptRemoved = settings.playerScriptRemoved;
+    m_goalScript = settings.goalScript;
     m_playerControls = settings.playerControls;
     m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
@@ -851,6 +861,10 @@ bool Application::IsPlayerDropTarget(POINT point) const
 {
     if (m_playback != Playback::Stopped || !IsPlatformer())
         return false;
+    const bool goal = m_draggedPlayerScript >= 2;
+    if (goal && m_goalMesh < 0)
+        return false;
+    const size_t target = goal ? static_cast<size_t>(m_goalMesh) + 1 : m_playerMesh + 1;
     RECT scene{};
     GetWindowRect(m_sceneList, &scene);
     if (PtInRect(&scene, point))
@@ -858,13 +872,13 @@ bool Application::IsPlayerDropTarget(POINT point) const
         POINT local = point;
         ScreenToClient(m_sceneList, &local);
         const auto row = SendMessageW(m_sceneList, LB_ITEMFROMPOINT, 0, MAKELPARAM(local.x, local.y));
-        return !HIWORD(row) && LOWORD(row) == m_playerMesh + 1;
+        return !HIWORD(row) && LOWORD(row) == target;
     }
-    if (m_sceneSelection != m_playerMesh + 1)
+    if (m_sceneSelection != target)
         return false;
     RECT inspector{}, script{};
     GetWindowRect(m_inspectorTitle, &inspector);
-    GetWindowRect(m_playerScript, &script);
+    GetWindowRect(m_viewport, &script);
     inspector.bottom = script.bottom;
     return PtInRect(&inspector, point);
 }
@@ -890,17 +904,28 @@ bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
         return true;
     }
 
-    const bool managed = m_draggedPlayerScript == 1;
+    const bool goal = m_draggedPlayerScript >= 2;
+    const bool managed = m_draggedPlayerScript % 2 == 1;
     m_draggedPlayerScript = -1;
     ReleaseCapture();
     if (valid)
     {
-        m_managedPlayer = managed;
-        m_sceneSelection = m_playerMesh + 1;
+        if (goal)
+        {
+            m_goalScript = managed ? GoalScript::Managed : GoalScript::Native;
+            m_sceneSelection = static_cast<size_t>(m_goalMesh) + 1;
+        }
+        else
+        {
+            m_managedPlayer = managed;
+            m_playerScriptRemoved = false;
+            m_sceneSelection = m_playerMesh + 1;
+        }
         SendMessageW(m_sceneList, LB_SETCURSEL, m_sceneSelection, 0);
         ShowInspectorSelection();
         UpdateProjectControls();
-        LogInfo(managed ? "Assigned Player.cs to the player." : "Assigned Player.cpp to the player.");
+        LogInfo(goal ? (managed ? "Assigned Goal.cs." : "Assigned Goal.cpp.") :
+            (managed ? "Assigned Player.cs to the player." : "Assigned Player.cpp to the player."));
     }
     return true;
 }
@@ -1265,10 +1290,12 @@ bool Application::CreateScenePanels()
     m_inspectorGoal = create(L"BUTTON", L"Set as Goal", BS_OWNERDRAW,
         inspectorLeft, panelTop + 435, InspectorWidth - 20, 28, ToggleGoal);
     m_playerScript = create(L"STATIC", L"", WS_BORDER | SS_CENTER, inspectorLeft,
-        panelTop + 360, InspectorWidth - 20, 22, PlayerScript);
+        panelTop + 360, InspectorWidth - 76, 22, PlayerScript);
+    m_removeScript = create(L"BUTTON", L"Remove", BS_OWNERDRAW, inspectorLeft + InspectorWidth - 72,
+        panelTop + 360, 52, 22, RemoveScript);
     if (!sceneTitle || !m_sceneList || !m_nameField || !m_renameButton ||
         !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
-        !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal || !m_playerScript)
+        !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal || !m_playerScript || !m_removeScript)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
@@ -1280,10 +1307,17 @@ bool Application::CreateScenePanels()
         const int y = panelTop + 384 + static_cast<int>(index) * 21;
         m_playerFieldLabels[index] = create(L"STATIC", labels[index], SS_LEFT, inspectorLeft, y, 75, 19);
         m_playerFields[index] = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
-            inspectorLeft + 76, y, InspectorWidth - 96, 20, PlayerSpeedField + static_cast<UINT>(index));
+            inspectorLeft + 76, y, InspectorWidth - (index < 2 ? 96 : 124), 20, PlayerSpeedField + static_cast<UINT>(index));
         if (!m_playerFieldLabels[index] || !m_playerFields[index])
             return false;
         SendMessageW(m_playerFields[index], EM_SETLIMITTEXT, 8, 0);
+        if (index >= 2)
+        {
+            m_keyCaptureButtons[index - 2] = create(L"BUTTON", L"\u2328", BS_OWNERDRAW | WS_TABSTOP,
+                inspectorLeft + InspectorWidth - 45, y, 25, 20, CaptureLeftKey + static_cast<UINT>(index - 2));
+            if (!m_keyCaptureButtons[index - 2])
+                return false;
+        }
     }
     RefreshSceneList();
 
@@ -1328,6 +1362,7 @@ void Application::RefreshSceneList()
 
 void Application::ShowInspectorSelection()
 {
+    SetKeyCapture(-1);
     ShowWindow(m_nameField, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     ShowWindow(m_renameButton, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     if (m_sceneSelection != 0)
@@ -1343,22 +1378,37 @@ void Application::ShowInspectorSelection()
     }
     ShowWindow(m_inspectorPlayer, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     const bool playerSelected = m_sceneSelection == m_playerMesh + 1;
-    const bool showScript = playerSelected && IsPlatformer();
-    if (showScript)
+    const bool goalSelected = m_goalMesh >= 0 && m_sceneSelection == static_cast<size_t>(m_goalMesh) + 1;
+    const bool showFields = playerSelected && IsPlatformer();
+    const bool showScript = (playerSelected || goalSelected) && IsPlatformer();
+    if (showFields)
     {
         ShowWindow(m_inspectorGoal, SW_HIDE);
         ShowWindow(m_inspectorPlayer, SW_HIDE);
         ShowWindow(m_inspectorObstacle, SW_HIDE);
     }
+    else if (showScript)
+        ShowWindow(m_inspectorPlayer, SW_HIDE);
     ShowWindow(m_playerScript, showScript ? SW_SHOW : SW_HIDE);
+    ShowWindow(m_removeScript, showScript ? SW_SHOW : SW_HIDE);
+    EnableWindow(m_removeScript, m_playback == Playback::Stopped &&
+        (playerSelected ? !m_playerScriptRemoved : m_goalScript != GoalScript::None));
     for (size_t index = 0; index < m_playerFields.size(); ++index)
     {
-        ShowWindow(m_playerFieldLabels[index], showScript ? SW_SHOW : SW_HIDE);
-        ShowWindow(m_playerFields[index], showScript ? SW_SHOW : SW_HIDE);
-        EnableWindow(m_playerFields[index], m_playback == Playback::Stopped);
+        ShowWindow(m_playerFieldLabels[index], showFields ? SW_SHOW : SW_HIDE);
+        ShowWindow(m_playerFields[index], showFields ? SW_SHOW : SW_HIDE);
     }
-    if (showScript)
+    for (const HWND button : m_keyCaptureButtons)
+        ShowWindow(button, showFields ? SW_SHOW : SW_HIDE);
+    if (showFields)
         RefreshPlayerFields();
+    else if (showScript)
+    {
+        const bool managed = m_goalScript == GoalScript::Managed ||
+            (m_goalScript == GoalScript::FollowPlayer && m_managedPlayer);
+        SetWindowTextW(m_playerScript, m_goalScript == GoalScript::None ? L"Drop Goal script" :
+            managed ? L"Goal.cs" : L"Goal.cpp");
+    }
     EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && !playerSelected && m_playback == Playback::Stopped);
     SetWindowTextW(m_inspectorPlayer, playerSelected ? L"Player Mesh" : L"Set as Player");
     EnableWindow(m_inspectorPlayer, !playerSelected && m_playback == Playback::Stopped);
@@ -1414,7 +1464,8 @@ constexpr std::array PlayerKeyNames{
 
 void Application::RefreshPlayerFields()
 {
-    SetWindowTextW(m_playerScript, m_managedPlayer ? L"Script: Player.cs" : L"Script: Player.cpp");
+    SetWindowTextW(m_playerScript, m_playerScriptRemoved ? L"Drop Player script" :
+        m_managedPlayer ? L"Script: Player.cs" : L"Script: Player.cpp");
     SetWindowTextW(m_playerFields[0], std::to_wstring(m_playerSpeedPercent).c_str());
     SetWindowTextW(m_playerFields[1], std::to_wstring(m_playerControls.jumpHeightPercent).c_str());
     for (size_t index = 0; index < m_playerControls.keys.size(); ++index)
@@ -1426,9 +1477,35 @@ void Application::RefreshPlayerFields()
     }
 }
 
+bool Application::HasPlayerFieldFocus() const
+{
+    const HWND focus = GetFocus();
+    return focus && std::ranges::find(m_playerFields, focus) != m_playerFields.end();
+}
+
+void Application::SetKeyCapture(int index)
+{
+    if (m_keyCapture >= 0)
+        SetWindowTextW(m_keyCaptureButtons[m_keyCapture], L"\u2328");
+    m_keyCapture = index;
+    if (index >= 0)
+    {
+        GameplayKeyboard.Clear();
+        SetFocus(m_keyCaptureButtons[index]);
+        SetWindowTextW(m_keyCaptureButtons[index], L"...");
+    }
+}
+
+void Application::ApplyPlayerFields()
+{
+    ReadPlayerFields();
+    RefreshPlayerFields();
+    UpdateProjectControls();
+}
+
 void Application::ReadPlayerFields()
 {
-    if (!IsPlatformer() || !IsWindowVisible(m_playerScript) || m_playback != Playback::Stopped)
+    if (!IsPlatformer() || !IsWindowVisible(m_playerFields[0]))
         return;
     BOOL speedValid{}, jumpValid{};
     const auto speed = GetDlgItemInt(m_window, PlayerSpeedField, &speedValid, FALSE);
@@ -1699,6 +1776,28 @@ void Application::Show(int showCommand) const
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (m_keyCapture >= 0 && (message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN))
+    {
+        const int key = static_cast<int>(message.wParam);
+        if (key == VK_ESCAPE || IsPlayerKey(key))
+        {
+            if (key != VK_ESCAPE)
+                m_playerControls.keys[m_keyCapture] = key;
+            SetKeyCapture(-1);
+            RefreshPlayerFields();
+            UpdateProjectControls();
+            if (IsPlaying())
+                SetFocus(m_viewport);
+        }
+        return true;
+    }
+    if (HasPlayerFieldFocus() && message.message == WM_KEYDOWN && message.wParam == VK_RETURN)
+    {
+        ApplyPlayerFields();
+        if (IsPlaying())
+            SetFocus(m_viewport);
+        return true;
+    }
     if (m_dragEdit && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
     {
         SelectedMesh().position = m_dragPosition;
@@ -1879,9 +1978,26 @@ void Application::HandleCommand(UINT command)
         break;
     case Stop:
         GameplayKeyboard.Clear();
+        SetKeyCapture(-1);
         m_playedTime = Clock::duration::zero();
         m_playback = Playback::Stopped;
         break;
+    case RemoveScript:
+        if (m_playback != Playback::Stopped || !IsPlatformer())
+            return;
+        if (m_sceneSelection == m_playerMesh + 1)
+            m_playerScriptRemoved = true;
+        else if (m_goalMesh >= 0 && m_sceneSelection == static_cast<size_t>(m_goalMesh) + 1)
+            m_goalScript = GoalScript::None;
+        ShowInspectorSelection();
+        UpdateProjectControls();
+        return;
+    case CaptureLeftKey:
+    case CaptureRightKey:
+    case CaptureJumpKey:
+        ReadPlayerFields();
+        SetKeyCapture(static_cast<int>(command - CaptureLeftKey));
+        return;
     case SelectDx11:
     case SelectDx12:
     case SelectOpenGL:
@@ -2144,9 +2260,12 @@ void Application::UpdateTransport() const
     if (m_inspectorGoal)
         EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && m_sceneSelection != m_playerMesh + 1 &&
             m_playback == Playback::Stopped);
-    for (const HWND field : m_playerFields)
-        if (field)
-            EnableWindow(field, m_playback == Playback::Stopped);
+    if (m_removeScript)
+    {
+        const bool playerSelected = m_sceneSelection == m_playerMesh + 1;
+        EnableWindow(m_removeScript, m_playback == Playback::Stopped &&
+            (playerSelected ? !m_playerScriptRemoved : m_goalScript != GoalScript::None));
+    }
     EnableWindow(m_play, m_playback != Playback::Playing);
     EnableWindow(m_pause, m_playback == Playback::Playing);
     EnableWindow(m_stop, m_playback != Playback::Stopped);
@@ -2178,7 +2297,11 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
             app->LayoutEditor();
     }
     if (message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE)
+    {
         GameplayKeyboard.Clear();
+        if (app)
+            app->SetKeyCapture(-1);
+    }
     if (message == WM_ERASEBKGND)
     {
         const auto dc = reinterpret_cast<HDC>(wParam);
@@ -2242,18 +2365,68 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         const auto creation = reinterpret_cast<const CREATESTRUCTW*>(lParam);
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(creation->lpCreateParams));
     }
-    if (app && message == WM_CONTEXTMENU && wParam &&
-        (reinterpret_cast<HWND>(wParam) == app->m_assets || reinterpret_cast<HWND>(wParam) == app->m_assetFolders))
+    if (app && message == WM_CONTEXTMENU && wParam)
     {
+        const HWND source = reinterpret_cast<HWND>(wParam);
         POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         if (point.x == -1 && point.y == -1)
         {
             RECT assets{};
-            GetWindowRect(reinterpret_cast<HWND>(wParam), &assets);
+            GetWindowRect(source, &assets);
             point = {assets.left + 8, assets.top + 8};
         }
-        app->ShowAssetMenu(point);
-        return 0;
+        if (source == app->m_assets || source == app->m_assetFolders)
+        {
+            app->ShowAssetMenu(point);
+            return 0;
+        }
+        if (source == app->m_sceneList)
+        {
+            const HMENU menu = CreatePopupMenu();
+            if (menu)
+            {
+                const UINT flags = MF_STRING | (app->m_playback == Playback::Stopped &&
+                    app->m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED);
+                AppendMenuW(menu, flags, AddTriangle, L"Add Triangle");
+                AppendMenuW(menu, flags, AddQuad, L"Add Plane");
+                const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                    point.x, point.y, 0, window, nullptr);
+                DestroyMenu(menu);
+                if (command)
+                    app->HandleCommand(command);
+            }
+            return 0;
+        }
+        const auto capture = std::ranges::find(app->m_keyCaptureButtons, source);
+        if (capture != app->m_keyCaptureButtons.end())
+        {
+            app->SetKeyCapture(-1);
+            const HMENU menu = CreatePopupMenu();
+            if (menu)
+            {
+                for (const auto& [key, name] : PlayerKeyNames)
+                    AppendMenuW(menu, MF_STRING, key + 1, name);
+                for (int key = 'A'; key <= 'Z'; ++key)
+                {
+                    if (!IsPlayerKey(key))
+                        continue;
+                    const wchar_t name[]{static_cast<wchar_t>(key), L'\0'};
+                    AppendMenuW(menu, MF_STRING, key + 1, name);
+                }
+                const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+                    point.x, point.y, 0, window, nullptr);
+                DestroyMenu(menu);
+                if (command)
+                {
+                    app->m_playerControls.keys[capture - app->m_keyCaptureButtons.begin()] = command - 1;
+                    app->RefreshPlayerFields();
+                    app->UpdateProjectControls();
+                    if (app->IsPlaying())
+                        SetFocus(app->m_viewport);
+                }
+            }
+            return 0;
+        }
     }
     if (app && message == WM_NOTIFY)
     {
@@ -2272,9 +2445,13 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                 const auto& file = app->m_visibleAssets[index];
                 if (file == L"Player.cpp")
                     app->m_draggedPlayerScript = 0;
+                else if (file == L"Goal.cpp")
+                    app->m_draggedPlayerScript = 2;
 #ifdef HIRO_ENABLE_CSHARP
                 else if (file == L"Player.cs")
                     app->m_draggedPlayerScript = 1;
+                else if (file == L"Goal.cs")
+                    app->m_draggedPlayerScript = 3;
 #endif
                 if (app->m_draggedPlayerScript >= 0)
                     SetCapture(window);
@@ -2304,12 +2481,10 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                 }
                 else if (LOWORD(wParam) >= PlayerSpeedField && LOWORD(wParam) <= PlayerJumpKeyField)
                 {
-                    if (HIWORD(wParam) == EN_KILLFOCUS && app->m_playback == Playback::Stopped)
-                    {
-                        app->ReadPlayerFields();
-                        app->RefreshPlayerFields();
-                        app->UpdateProjectControls();
-                    }
+                    if (HIWORD(wParam) == EN_KILLFOCUS)
+                        app->ApplyPlayerFields();
+                    else if (HIWORD(wParam) == EN_SETFOCUS)
+                        GameplayKeyboard.Clear();
                 }
                 else if (LOWORD(wParam) == SceneList)
                 {

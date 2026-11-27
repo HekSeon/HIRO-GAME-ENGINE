@@ -120,6 +120,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.platformer = true;
         else if (field == "player_script=Assets/Player.cs")
             loaded.managedPlayer = true;
+        else if (field == "player_script=none")
+            loaded.playerScriptRemoved = true;
+        else if (field == "goal_script=Assets/Goal.cs")
+            loaded.goalScript = GoalScript::Managed;
+        else if (field == "goal_script=Assets/Goal.cpp")
+            loaded.goalScript = GoalScript::Native;
+        else if (field == "goal_script=none")
+            loaded.goalScript = GoalScript::None;
         else if (field.starts_with("player_controls="))
         {
             std::array<int, 4> values{};
@@ -290,8 +298,16 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << ',' << settings.camera.zoomPercent << '\n';
     if (settings.platformer)
         file << "movement=platformer\n";
-    if (settings.managedPlayer)
+    if (settings.playerScriptRemoved)
+        file << "player_script=none\n";
+    else if (settings.managedPlayer)
         file << "player_script=Assets/Player.cs\n";
+    if (settings.goalScript == GoalScript::Managed)
+        file << "goal_script=Assets/Goal.cs\n";
+    else if (settings.goalScript == GoalScript::Native)
+        file << "goal_script=Assets/Goal.cpp\n";
+    else if (settings.goalScript == GoalScript::None)
+        file << "goal_script=none\n";
     if (settings.platformer)
         file << "player_controls=" << settings.playerControls.jumpHeightPercent << ','
              << settings.playerControls.keys[0] << ',' << settings.playerControls.keys[1] << ','

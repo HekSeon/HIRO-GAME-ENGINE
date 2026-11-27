@@ -25,6 +25,9 @@ public:
     const Camera2D& ProjectCamera() const { return m_camera; }
     bool IsPlatformer() const { return m_savedSettings.platformer; }
     bool UsesManagedPlayer() const { return m_managedPlayer; }
+    bool HasPlayerScript() const { return !m_playerScriptRemoved; }
+    GoalScript GoalScriptBinding() const { return m_goalScript; }
+    bool HasPlayerFieldFocus() const;
     const PlayerControls& PlatformerControls() const { return m_playerControls; }
     bool IsPreviewActive() const;
     bool IsPlaying() const;
@@ -53,6 +56,8 @@ private:
     bool HandlePlayerScriptDrag(UINT message, LPARAM lParam);
     void RefreshPlayerFields();
     void ReadPlayerFields();
+    void SetKeyCapture(int index);
+    void ApplyPlayerFields();
     void ShowAssetMenu(POINT point);
     void ImportAsset();
     enum class AssetKind { Text, CSharp, Cpp };
@@ -141,8 +146,11 @@ private:
     HWND m_inspectorObstacle = nullptr;
     HWND m_inspectorGoal = nullptr;
     HWND m_playerScript = nullptr;
+    HWND m_removeScript = nullptr;
     std::array<HWND, 5> m_playerFieldLabels{};
     std::array<HWND, 5> m_playerFields{};
+    std::array<HWND, 3> m_keyCaptureButtons{};
+    int m_keyCapture = -1;
     int m_draggedPlayerScript = -1;
     size_t m_sceneSelection = 0;
     std::deque<SceneEdit> m_undo;
@@ -167,6 +175,8 @@ private:
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     bool m_managedPlayer = false;
+    bool m_playerScriptRemoved = false;
+    GoalScript m_goalScript = GoalScript::FollowPlayer;
     PlayerControls m_playerControls;
     Camera2D m_camera;
     int m_playerSpeedPercent = 100;

@@ -37,7 +37,9 @@ Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass 
 
 While stopped, drag **Player.cs** or **Player.cpp** from Assets onto the Player row in Scene or into its Inspector. The Inspector shows the assigned script, speed and jump height as percentages, and separate move-left, move-right and jump bindings. Enter letters, digits, arrow names, Space, or **Auto** for the default keys. **R** is reserved for restart. Save the project to keep the assignment and values. The bundled scripts are compiled when Hiro builds. A build with C# disabled uses the native controller.
 
-Reaching the goal calls `Goal.cs` with the C# player selected or `Goal.cpp` with the native player selected. Hiro detects the overlap and stops gameplay after the first contact.
+Drag **Goal.cs** or **Goal.cpp** onto the Goal row or its Inspector to choose its handler independently of the player. Use **Remove** in either Inspector to detach its script. Existing projects without a goal assignment use the player's script language until you choose a goal script.
+
+During **Play**, edit the player fields and press **Enter** to apply them. Left-click a keyboard button to capture the next supported key, or right-click it to choose from the key menu. Right-click **Scene** to add a triangle or a flat plane.
 
 Hold **Shift** while dragging a mesh in the stopped editor viewport to move it along one axis.
 
