@@ -26,6 +26,10 @@ constexpr int AssetsWidth = 420;
 constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
 constexpr COLORREF ConsoleBackground = RGB(23, 25, 29);
+constexpr COLORREF EditorBackground = RGB(33, 32, 34);
+constexpr COLORREF EditorText = RGB(239, 233, 225);
+constexpr COLORREF EditorAccent = RGB(248, 179, 73);
+constexpr UINT LogoId = 201;
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
 constexpr std::array<const wchar_t*, 2> PositionAxes{L"X", L"Y"};
 enum Command : UINT
@@ -34,6 +38,44 @@ enum Command : UINT
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile
 };
+
+bool HighContrastEnabled()
+{
+    HIGHCONTRASTW settings{sizeof(settings)};
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(settings), &settings, 0) &&
+        (settings.dwFlags & HCF_HIGHCONTRASTON);
+}
+
+void DrawEditorButton(const DRAWITEMSTRUCT& item)
+{
+    const bool disabled = (item.itemState & ODS_DISABLED) != 0;
+    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+    const bool focused = (item.itemState & ODS_FOCUS) != 0;
+    const bool highContrast = HighContrastEnabled();
+    const COLORREF fill = highContrast ? GetSysColor(COLOR_BTNFACE) :
+        disabled ? RGB(40, 39, 41) : pressed ? RGB(95, 65, 27) : RGB(54, 45, 34);
+    const COLORREF text = highContrast ? GetSysColor(disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT) :
+        disabled ? RGB(151, 143, 133) : EditorAccent;
+    SetDCBrushColor(item.hDC, fill);
+    FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    SetDCBrushColor(item.hDC, highContrast ? GetSysColor(COLOR_WINDOWFRAME) :
+        disabled ? RGB(72, 69, 70) : RGB(178, 121, 50));
+    FrameRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+
+    wchar_t label[80]{};
+    GetWindowTextW(item.hwndItem, label, static_cast<int>(std::size(label)));
+    SetBkMode(item.hDC, TRANSPARENT);
+    SetTextColor(item.hDC, text);
+    const auto font = SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
+    RECT bounds = item.rcItem;
+    DrawTextW(item.hDC, label, -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (focused && !(item.itemState & ODS_NOFOCUSRECT))
+    {
+        InflateRect(&bounds, -3, -3);
+        DrawFocusRect(item.hDC, &bounds);
+    }
+    SelectObject(item.hDC, font);
+}
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
 {
@@ -79,7 +121,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     windowClass.lpfnWndProc = WindowProc;
     windowClass.lpszClassName = EditorClass;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    windowClass.hbrBackground = nullptr;
     if (!RegisterClassW(&windowClass))
     {
         LogWin32Error("RegisterClassW (editor)", GetLastError());
@@ -144,7 +186,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     const int left = (EditorWidth - (3 * buttonWidth + 2 * buttonSpacing)) / 2;
     const auto createButton = [&](const wchar_t* text, Command command, int index)
     {
-        return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
             left + index * (buttonWidth + buttonSpacing), 7, buttonWidth, 28, m_window,
             reinterpret_cast<HMENU>(static_cast<UINT_PTR>(command)), instance, nullptr);
     };
@@ -152,7 +194,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_pause = createButton(L"Pause", Pause, 1);
     m_stop = createButton(L"Stop", Stop, 2);
     const HWND logo = CreateWindowExW(0, L"STATIC", L"HE", WS_CHILD | WS_VISIBLE | SS_CENTER,
-        8, 12, 32, 22, m_window, nullptr, instance, nullptr);
+        8, 12, 32, 22, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(LogoId)), instance, nullptr);
     if (!m_play || !m_pause || !m_stop || !logo)
     {
         LogError("Could not create the editor toolbar.");
@@ -300,16 +342,16 @@ bool Application::CreateAssetsPanel()
     constexpr int top = ToolbarHeight + ViewportHeight;
     m_assetLocation = CreateWindowExW(0, L"STATIC", L"Assets", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS,
         10, top + 4, AssetsWidth - 310, 21, m_window, nullptr, m_instance, nullptr);
-    const HWND import = CreateWindowExW(0, L"BUTTON", L"Import...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    const HWND import = CreateWindowExW(0, L"BUTTON", L"Import...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
         AssetsWidth - 292, top + 2, 62, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ImportAssetFile)), m_instance, nullptr);
-    m_assetUp = CreateWindowExW(0, L"BUTTON", L"Up", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    m_assetUp = CreateWindowExW(0, L"BUTTON", L"Up", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
         AssetsWidth - 224, top + 2, 44, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetUp)), m_instance, nullptr);
-    const HWND refresh = CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    const HWND refresh = CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
         AssetsWidth - 80, top + 2, 70, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(RefreshAssetList)), m_instance, nullptr);
-    const HWND newScript = CreateWindowExW(0, L"BUTTON", L"New Script", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+    const HWND newScript = CreateWindowExW(0, L"BUTTON", L"New Script", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
         AssetsWidth - 174, top + 2, 88, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(NewScriptMenu)), m_instance, nullptr);
     m_assets = CreateWindowExW(0, L"LISTBOX", nullptr,
@@ -606,7 +648,7 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop, InspectorWidth - 20, 23);
     m_inspectorTitle = create(L"STATIC", L"Background tint", SS_LEFT,
         inspectorLeft, panelTop + 26, InspectorWidth - 20, 23);
-    m_inspectorReset = create(L"BUTTON", L"Reset Tint", BS_PUSHBUTTON,
+    m_inspectorReset = create(L"BUTTON", L"Reset Tint", BS_OWNERDRAW,
         inspectorLeft, panelTop + 238, InspectorWidth - 20, 28, ResetInspector);
     if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
         SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background")) < 0 ||
@@ -950,6 +992,24 @@ void Application::UpdateTransport() const
 
 LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == WM_ERASEBKGND)
+    {
+        const auto dc = reinterpret_cast<HDC>(wParam);
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+        SetDCBrushColor(dc, HighContrastEnabled() ? GetSysColor(COLOR_BTNFACE) : EditorBackground);
+        FillRect(dc, &bounds, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        return TRUE;
+    }
+    if (message == WM_DRAWITEM)
+    {
+        const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+        if (item.CtlType == ODT_BUTTON)
+        {
+            DrawEditorButton(item);
+            return TRUE;
+        }
+    }
     if (message == WM_DRAWITEM && wParam == ConsoleId)
     {
         DrawConsoleLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
@@ -958,6 +1018,17 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     if (message == WM_CTLCOLORLISTBOX && GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == ConsoleId)
     {
         SetDCBrushColor(reinterpret_cast<HDC>(wParam), ConsoleBackground);
+        return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+    }
+    if ((message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORLISTBOX) && !HighContrastEnabled())
+    {
+        const auto dc = reinterpret_cast<HDC>(wParam);
+        const bool list = message == WM_CTLCOLORLISTBOX;
+        const bool logo = GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == LogoId;
+        const auto background = list ? ConsoleBackground : EditorBackground;
+        SetTextColor(dc, logo ? EditorAccent : EditorText);
+        SetBkColor(dc, background);
+        SetDCBrushColor(dc, background);
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
     if (message == WM_NCCREATE)
