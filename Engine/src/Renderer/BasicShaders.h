@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Renderer.h"
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
@@ -11,11 +12,23 @@ struct PreviewVertex
     float color[3];
 };
 
-inline constexpr PreviewVertex PreviewTriangle[]{
+inline constexpr PreviewVertex PreviewVertices[]{
     {{ 0.00f,  0.60f}, {1.00f, 0.64f, 0.15f}},
     {{ 0.43f, -0.45f}, {0.96f, 0.30f, 0.24f}},
-    {{-0.43f, -0.45f}, {0.22f, 0.72f, 0.96f}}
+    {{-0.43f, -0.45f}, {0.22f, 0.72f, 0.96f}},
+    {{-0.32f,  0.44f}, {0.25f, 0.87f, 0.69f}},
+    {{ 0.32f,  0.44f}, {0.26f, 0.65f, 0.94f}},
+    {{ 0.32f, -0.44f}, {0.51f, 0.41f, 0.92f}},
+    {{-0.32f,  0.44f}, {0.25f, 0.87f, 0.69f}},
+    {{ 0.32f, -0.44f}, {0.51f, 0.41f, 0.92f}},
+    {{-0.32f, -0.44f}, {0.39f, 0.86f, 0.59f}}
 };
+
+struct MeshRange { UINT first; UINT count; };
+inline constexpr MeshRange GetMeshRange(MeshShape shape)
+{
+    return shape == MeshShape::Quad ? MeshRange{3, 6} : MeshRange{0, 3};
+}
 
 bool CompileBasicShaders(Microsoft::WRL::ComPtr<ID3DBlob>& vertex,
     Microsoft::WRL::ComPtr<ID3DBlob>& pixel);

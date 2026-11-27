@@ -54,10 +54,10 @@ bool D3D11Renderer::Initialize(HWND window)
         {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(PreviewVertex, color), D3D11_INPUT_PER_VERTEX_DATA, 0}
     };
     D3D11_BUFFER_DESC buffer{};
-    buffer.ByteWidth = sizeof(PreviewTriangle);
+    buffer.ByteWidth = sizeof(PreviewVertices);
     buffer.Usage = D3D11_USAGE_IMMUTABLE;
     buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    const D3D11_SUBRESOURCE_DATA initial{PreviewTriangle, 0, 0};
+    const D3D11_SUBRESOURCE_DATA initial{PreviewVertices, 0, 0};
     D3D11_BUFFER_DESC transform{};
     transform.ByteWidth = sizeof(float) * 4;
     transform.Usage = D3D11_USAGE_DEFAULT;
@@ -94,7 +94,8 @@ bool D3D11Renderer::Render(const SceneFrame& frame)
     {
         const float position[4]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation};
         context->UpdateSubresource(transform, 0, nullptr, position, 0, 0);
-        context->Draw(3, 0);
+        const auto range = GetMeshRange(mesh.shape);
+        context->Draw(range.count, range.first);
     }
     return m_swapChain.Present();
 }

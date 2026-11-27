@@ -20,6 +20,7 @@ struct MeshSettings
     std::array<int, 2> position{};
     int scale = DefaultMeshScale;
     int rotation = 0;
+    MeshShape shape = MeshShape::Triangle;
     bool operator==(const MeshSettings&) const = default;
 };
 

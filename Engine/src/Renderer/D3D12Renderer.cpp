@@ -135,7 +135,7 @@ bool D3D12Renderer::CreatePreviewPipeline()
     heap.VisibleNodeMask = 1;
     D3D12_RESOURCE_DESC resource{};
     resource.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    resource.Width = sizeof(PreviewTriangle);
+    resource.Width = sizeof(PreviewVertices);
     resource.Height = 1;
     resource.DepthOrArraySize = 1;
     resource.MipLevels = 1;
@@ -150,9 +150,9 @@ bool D3D12Renderer::CreatePreviewPipeline()
     void* mapped = nullptr;
     if (!CheckHResult("Map vertex buffer", m_vertices->Map(0, &noCpuReads, &mapped)))
         return false;
-    std::memcpy(mapped, PreviewTriangle, sizeof(PreviewTriangle));
+    std::memcpy(mapped, PreviewVertices, sizeof(PreviewVertices));
     m_vertices->Unmap(0, nullptr);
-    m_vertexView = {m_vertices->GetGPUVirtualAddress(), sizeof(PreviewTriangle), sizeof(PreviewVertex)};
+    m_vertexView = {m_vertices->GetGPUVirtualAddress(), sizeof(PreviewVertices), sizeof(PreviewVertex)};
     return true;
 }
 
@@ -185,7 +185,8 @@ bool D3D12Renderer::Render(const SceneFrame& frame)
     {
         const float position[4]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation};
         m_commands->SetGraphicsRoot32BitConstants(0, 4, position, 0);
-        m_commands->DrawInstanced(3, 1, 0, 0);
+        const auto range = GetMeshRange(mesh.shape);
+        m_commands->DrawInstanced(range.count, 1, range.first, 0);
     }
     std::swap(transition.Transition.StateBefore, transition.Transition.StateAfter);
     m_commands->ResourceBarrier(1, &transition);

@@ -9,11 +9,13 @@
 namespace Hiro
 {
 using ClearColor = std::array<float, 4>;
+enum class MeshShape { Triangle, Quad };
 struct MeshDraw
 {
     std::array<float, 2> meshPosition{};
     float meshScale = 1.0f;
     float meshRotation = 0.0f;
+    MeshShape shape = MeshShape::Triangle;
 };
 struct SceneFrame
 {

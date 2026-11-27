@@ -37,7 +37,7 @@ enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
-    UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle
+    UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad
 };
 
 bool HighContrastEnabled()
@@ -172,7 +172,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(edit, MF_STRING, AddTriangle, L"Add &Triangle");
-    AppendMenuW(edit, MF_STRING | MF_GRAYED, RemoveTriangle, L"Remove Selected Triangle");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, RemoveTriangle, L"Remove Selected Mesh");
+    AppendMenuW(edit, MF_STRING, AddQuad, L"Add &Quad");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settingsMenu), L"Engine Settings");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
@@ -730,7 +731,8 @@ void Application::RefreshSceneList()
     SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Triangle"));
     for (size_t index = 0; index < m_extraMeshes.size(); ++index)
     {
-        const auto name = std::format(L"Triangle {}", index + 2);
+        const auto name = std::format(L"{} {}", m_extraMeshes[index].shape == MeshShape::Quad ? L"Quad" : L"Triangle",
+            index + 2);
         SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
     }
     SendMessageW(m_sceneList, LB_SETCURSEL, m_sceneSelection, 0);
@@ -740,9 +742,12 @@ void Application::ShowInspectorSelection()
 {
     EnableMenuItem(m_editMenu, AddTriangle, MF_BYCOMMAND |
         (m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_editMenu, AddQuad, MF_BYCOMMAND |
+        (m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_editMenu, RemoveTriangle, MF_BYCOMMAND |
         (m_sceneSelection > 1 ? MF_ENABLED : MF_GRAYED));
-    SetWindowTextW(m_inspectorTitle, m_sceneSelection != 0 ? L"Triangle transform" : L"Background tint");
+    SetWindowTextW(m_inspectorTitle, m_sceneSelection == 0 ? L"Background tint" :
+        SelectedMesh().shape == MeshShape::Quad ? L"Quad transform" : L"Triangle transform");
     SetWindowTextW(m_inspectorReset, m_sceneSelection != 0 ? L"Reset Transform" : L"Reset Tint");
 
     // Both properties reuse the controls, but retain separate values in project state.
@@ -874,14 +879,25 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
             const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
             const float x = std::cos(angle) * u + std::sin(angle) * v;
             const float y = -std::sin(angle) * u + std::cos(angle) * v;
-            for (size_t index = 0; index < std::size(PreviewTriangle); ++index)
+            const auto range = GetMeshRange(mesh.shape);
+            for (UINT offset = 0; offset < range.count; offset += 3)
             {
-                const auto& a = PreviewTriangle[index].position;
-                const auto& b = PreviewTriangle[(index + 1) % std::size(PreviewTriangle)].position;
-                if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0.0f)
-                    return false;
+                const auto* vertices = PreviewVertices + range.first + offset;
+                bool inside = true;
+                for (size_t edge = 0; edge < 3; ++edge)
+                {
+                    const auto& a = vertices[edge].position;
+                    const auto& b = vertices[(edge + 1) % 3].position;
+                    if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0.0f)
+                    {
+                        inside = false;
+                        break;
+                    }
+                }
+                if (inside)
+                    return true;
             }
-            return true;
+            return false;
         };
 
         // Last drawn meshes appear on top, so pick them first where objects overlap.
@@ -1062,7 +1078,7 @@ void Application::HandleCommand(UINT command)
         const auto previous = CurrentSceneEdit();
         if (m_sceneSelection != 0)
         {
-            SelectedMesh() = {};
+            SelectedMesh() = {{}, DefaultMeshScale, 0, SelectedMesh().shape};
         }
         else
             m_backgroundTint.fill(DefaultTintPercent);
@@ -1077,14 +1093,16 @@ void Application::HandleCommand(UINT command)
         RestoreSceneEdit(command == RedoScene);
         return;
     case AddTriangle:
+    case AddQuad:
     case RemoveTriangle:
     {
         if (m_dragEdit)
             ReleaseCapture();
         const auto previous = CurrentSceneEdit();
-        if (command == AddTriangle && m_extraMeshes.size() < MaxSceneMeshes - 1)
+        if (command != RemoveTriangle && m_extraMeshes.size() < MaxSceneMeshes - 1)
         {
-            m_extraMeshes.push_back({{40, 25}, 60, 0});
+            m_extraMeshes.push_back({{40, 25}, 60, 0,
+                command == AddQuad ? MeshShape::Quad : MeshShape::Triangle});
             m_sceneSelection = m_extraMeshes.size() + 1;
         }
         else if (command == RemoveTriangle && m_sceneSelection > 1)

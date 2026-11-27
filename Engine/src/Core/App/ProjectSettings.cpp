@@ -66,6 +66,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view scaleKey = "mesh_scale=";
     constexpr std::string_view rotationKey = "mesh_rotation=";
     constexpr std::string_view extraKey = "mesh=";
+    constexpr std::string_view quadKey = "quad=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
@@ -98,14 +99,18 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.meshRotation = rotation[0];
             hasRotation = true;
         }
-        else if (field.starts_with(extraKey) && loaded.extraMeshes.size() < MaxSceneMeshes - 1)
+        else if ((field.starts_with(extraKey) || field.starts_with(quadKey)) &&
+            loaded.extraMeshes.size() < MaxSceneMeshes - 1)
         {
+            const bool quad = field.starts_with(quadKey);
             std::array<int, 4> values{};
-            if (!ParseComponents(field.substr(extraKey.size()), values, -MaxMeshRotation, MaxMeshRotation) ||
+            if (!ParseComponents(field.substr(quad ? quadKey.size() : extraKey.size()), values,
+                    -MaxMeshRotation, MaxMeshRotation) ||
                 std::abs(values[0]) > MaxPositionPercent || std::abs(values[1]) > MaxPositionPercent ||
                 values[2] < MinMeshScale || values[2] > MaxMeshScale)
                 return false;
-            loaded.extraMeshes.push_back({{values[0], values[1]}, values[2], values[3]});
+            loaded.extraMeshes.push_back({{values[0], values[1]}, values[2], values[3],
+                quad ? MeshShape::Quad : MeshShape::Triangle});
         }
         else
             return false;
@@ -134,7 +139,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << settings.meshPosition[0] << ',' << settings.meshPosition[1]
          << "\nmesh_scale=" << settings.meshScale << "\nmesh_rotation=" << settings.meshRotation << '\n';
     for (const auto& mesh : settings.extraMeshes)
-        file << "mesh=" << mesh.position[0] << ',' << mesh.position[1] << ',' << mesh.scale << ',' << mesh.rotation << '\n';
+        file << (mesh.shape == MeshShape::Quad ? "quad=" : "mesh=")
+             << mesh.position[0] << ',' << mesh.position[1] << ',' << mesh.scale << ',' << mesh.rotation << '\n';
     file.close();
     if (!file)
     {
@@ -172,7 +178,7 @@ SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     const auto append = [&](const MeshSettings& mesh)
     {
         frame.meshes.push_back({{mesh.position[0] / 100.0f, mesh.position[1] / 100.0f},
-            mesh.scale / 100.0f, mesh.rotation * (std::numbers::pi_v<float> / 180.0f)});
+            mesh.scale / 100.0f, mesh.rotation * (std::numbers::pi_v<float> / 180.0f), mesh.shape});
     };
     append({position, scale, rotation});
     for (const auto& mesh : extraMeshes)
