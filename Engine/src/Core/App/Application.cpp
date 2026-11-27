@@ -23,7 +23,11 @@ constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
 constexpr COLORREF ConsoleBackground = RGB(23, 25, 29);
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
-enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save, RefreshAssetList };
+enum Command : UINT
+{
+    Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save,
+    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript
+};
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
 {
@@ -158,15 +162,19 @@ bool Application::CreateAssetsPanel()
     const HWND refresh = CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         AssetsWidth - 80, top + 2, 70, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(RefreshAssetList)), m_instance, nullptr);
+    const HWND newScript = CreateWindowExW(0, L"BUTTON", L"New Script", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        AssetsWidth - 174, top + 2, 88, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(NewScriptMenu)), m_instance, nullptr);
     m_assets = CreateWindowExW(0, L"LISTBOX", nullptr,
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
         10, top + 25, AssetsWidth - 20, ConsoleHeight - 32, m_window, nullptr, m_instance, nullptr);
-    if (!label || !refresh || !m_assets)
+    if (!label || !refresh || !newScript || !m_assets)
     {
         LogError("Could not create the assets panel.");
         return false;
     }
     EnableWindow(refresh, !m_projectPath.empty());
+    EnableWindow(newScript, !m_projectPath.empty());
     RefreshAssets();
     return true;
 }
@@ -174,6 +182,81 @@ bool Application::CreateAssetsPanel()
 std::filesystem::path Application::AssetDirectory() const
 {
     return m_projectPath.parent_path() / L"Assets";
+}
+
+void Application::ShowNewScriptMenu()
+{
+    const HMENU menu = CreatePopupMenu();
+    if (!menu)
+    {
+        LogWin32Error("CreatePopupMenu (New Script)", GetLastError());
+        return;
+    }
+    AppendMenuW(menu, MF_STRING, NewCSharpScript, L"C# Script");
+    AppendMenuW(menu, MF_STRING, NewCppScript, L"C++ Script");
+    RECT button{};
+    GetWindowRect(GetDlgItem(m_window, NewScriptMenu), &button);
+    const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
+        button.left, button.bottom, 0, m_window, nullptr);
+    DestroyMenu(menu);
+    if (command)
+        HandleCommand(command);
+}
+
+void Application::CreateScript(bool managed)
+{
+    if (m_projectPath.empty())
+        return;
+
+    const auto directory = AssetDirectory();
+    std::error_code error;
+    std::filesystem::create_directory(directory, error);
+    if (error)
+    {
+        LogError("Could not create the project's Assets folder.");
+        return;
+    }
+
+    for (int number = 1; number <= 1000; ++number)
+    {
+        const std::string name = number == 1 ? "NewScript" : std::format("NewScript{}", number);
+        const std::string filename = name + (managed ? ".cs" : ".cpp");
+        const auto path = directory / filename;
+        const auto source = managed
+            ? std::format("namespace Hiro.Game;\r\n\r\npublic static class {}\r\n{{\r\n}}\r\n", name)
+            : std::format("namespace Hiro::Game\r\n{{\r\nstruct {}\r\n{{\r\n}};\r\n}}\r\n", name);
+
+        // Claim the name and create the file in one operation so a collision cannot overwrite an asset.
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+            CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            const DWORD failure = GetLastError();
+            if (failure == ERROR_FILE_EXISTS || failure == ERROR_ALREADY_EXISTS)
+                continue;
+            LogWin32Error("Create script", failure);
+            return;
+        }
+
+        DWORD written = 0;
+        const BOOL success = WriteFile(file, source.data(), static_cast<DWORD>(source.size()), &written, nullptr);
+        const DWORD failure = success ? ERROR_WRITE_FAULT : GetLastError();
+        CloseHandle(file);
+        if (!success || written != source.size())
+        {
+            DeleteFileW(path.c_str());
+            LogWin32Error("Write script", failure);
+            return;
+        }
+
+        RefreshAssets();
+        const auto nameInList = path.filename().wstring();
+        SendMessageW(m_assets, LB_SELECTSTRING, static_cast<WPARAM>(-1),
+            reinterpret_cast<LPARAM>(nameInList.c_str()));
+        LogInfo(std::format("Created {}.", filename).c_str());
+        return;
+    }
+    LogError("Could not find an available script name.");
 }
 
 void Application::RefreshAssets()
@@ -429,6 +512,13 @@ void Application::HandleCommand(UINT command)
     {
     case RefreshAssetList:
         RefreshAssets();
+        return;
+    case NewScriptMenu:
+        ShowNewScriptMenu();
+        return;
+    case NewCSharpScript:
+    case NewCppScript:
+        CreateScript(command == NewCSharpScript);
         return;
     case Play:
         if (m_playback != Playback::Playing)

@@ -28,6 +28,8 @@ private:
     bool CreateAssetsPanel();
     void RefreshAssets();
     std::filesystem::path AssetDirectory() const;
+    void ShowNewScriptMenu();
+    void CreateScript(bool managed);
     bool CreateConsolePanel();
     void RefreshConsole();
     void UpdateBackgroundTint();
