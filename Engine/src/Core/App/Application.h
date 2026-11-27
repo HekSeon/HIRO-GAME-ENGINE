@@ -25,7 +25,17 @@ private:
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
     bool CreateScenePanels();
+    bool CreateAssetsPanel();
+    void RefreshAssets();
+    std::filesystem::path AssetDirectory() const;
+    void OpenSelectedAssetFolder();
+    void ShowNewScriptMenu();
+    void CreateScript(bool managed);
     bool CreateConsolePanel();
+    void ChooseProject();
+    bool SaveCurrentProject();
+    bool ConfirmProjectChange();
+    void UpdateProjectControls();
     void RefreshConsole();
     void UpdateBackgroundTint();
     bool SelectGraphicsApi(GraphicsApi api);
@@ -38,11 +48,17 @@ private:
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
     HWND m_console = nullptr;
+    HWND m_assets = nullptr;
+    HWND m_assetLocation = nullptr;
+    HWND m_assetUp = nullptr;
+    std::filesystem::path m_assetFolder;
     std::uint64_t m_logRevision = 0;
     std::array<HWND, 3> m_tintSliders{};
     std::array<HWND, 3> m_tintLabels{};
     std::array<int, 3> m_backgroundTint{};
     std::filesystem::path m_projectPath;
+    ProjectSettings m_savedSettings;
+    HMENU m_fileMenu = nullptr;
     HMENU m_graphicsMenu = nullptr;
     HINSTANCE m_instance = nullptr;
     std::unique_ptr<RenderBackend> m_renderer;

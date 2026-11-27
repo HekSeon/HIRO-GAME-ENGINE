@@ -2,7 +2,10 @@
 #include "Core/Log.h"
 
 #include <commctrl.h>
+#include <commdlg.h>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace Hiro
 {
@@ -16,11 +19,16 @@ constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
 constexpr int ConsoleHeight = 112;
+constexpr int AssetsWidth = 420;
 constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
 constexpr COLORREF ConsoleBackground = RGB(23, 25, 29);
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
-enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save };
+enum Command : UINT
+{
+    Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save,
+    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open
+};
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
 {
@@ -58,6 +66,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
 {
     m_instance = instance;
     m_projectPath = projectPath;
+    m_savedSettings = settings;
     m_backgroundTint = settings.backgroundTint;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
@@ -98,7 +107,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
 
-    AppendMenuW(file, MF_STRING | (m_projectPath.empty() ? MF_GRAYED : MF_ENABLED), Save, L"&Save Project");
+    AppendMenuW(file, MF_STRING, Open, L"&Open Project...");
+    AppendMenuW(file, MF_STRING, Save, L"&Save Project");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
@@ -115,6 +125,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
     m_graphicsMenu = graphics;
+    m_fileMenu = file;
 
     constexpr int buttonWidth = 76;
     constexpr int buttonSpacing = 6;
@@ -137,25 +148,293 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     }
 
     UpdateTransport();
-    if (!CreateScenePanels() || !CreateConsolePanel() || !SelectGraphicsApi(settings.graphicsApi))
+    if (!CreateScenePanels() || !CreateAssetsPanel() || !CreateConsolePanel() ||
+        !SelectGraphicsApi(settings.graphicsApi))
         return false;
 
+    UpdateProjectControls();
     if (!m_projectPath.empty())
         LogInfo("Project loaded.");
     RefreshConsole();
     return true;
 }
 
+void Application::UpdateProjectControls()
+{
+    const bool hasProject = !m_projectPath.empty();
+    const std::wstring title = std::wstring(L"Hiro | ") +
+        (hasProject ? m_projectPath.filename().wstring() : L"Untitled");
+    SetWindowTextW(m_window, title.c_str());
+    EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
+    EnableWindow(GetDlgItem(m_window, RefreshAssetList), hasProject);
+    EnableWindow(GetDlgItem(m_window, NewScriptMenu), hasProject);
+}
+
+bool Application::SaveCurrentProject()
+{
+    const ProjectSettings settings{m_api, m_backgroundTint};
+    if (!SaveProject(m_projectPath, settings))
+    {
+        MessageBoxW(m_window, L"Could not save the project. See the console for details.",
+            L"Hiro", MB_OK | MB_ICONERROR);
+        return false;
+    }
+    m_savedSettings = settings;
+    LogInfo("Project saved.");
+    return true;
+}
+
+bool Application::ConfirmProjectChange()
+{
+    if (m_savedSettings.graphicsApi == m_api && m_savedSettings.backgroundTint == m_backgroundTint)
+        return true;
+    if (m_projectPath.empty())
+        return MessageBoxW(m_window, L"Discard the unsaved settings?", L"Hiro",
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
+
+    const int answer = MessageBoxW(m_window, L"Save changes to the current project?", L"Hiro",
+        MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3);
+    return answer == IDNO || (answer == IDYES && SaveCurrentProject());
+}
+
+void Application::ChooseProject()
+{
+    std::wstring filename(32768, L'\0');
+    const auto initialDirectory = m_projectPath.parent_path();
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = m_window;
+    dialog.lpstrFilter = L"Hiro Projects (*.hiro)\0*.hiro\0";
+    dialog.lpstrTitle = L"Open Hiro Project";
+    dialog.lpstrFile = filename.data();
+    dialog.lpstrInitialDir = initialDirectory.empty() ? nullptr : initialDirectory.c_str();
+    dialog.nMaxFile = static_cast<DWORD>(filename.size());
+    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&dialog))
+    {
+        if (const auto error = CommDlgExtendedError(); error != 0)
+            LogError(std::format("Could not open the project picker (0x{:08X}).", error).c_str());
+        return;
+    }
+
+    const std::filesystem::path path(filename.c_str());
+    ProjectSettings settings;
+    if (!LoadProject(path, settings))
+    {
+        LogError("Could not open the selected .hiro project.");
+        MessageBoxW(m_window, L"The selected .hiro project is invalid.", L"Hiro", MB_OK | MB_ICONERROR);
+        return;
+    }
+    if (path == m_projectPath || !ConfirmProjectChange())
+        return;
+
+    // Keep the old project and its viewport active until the new renderer is ready.
+    if (!SelectGraphicsApi(settings.graphicsApi))
+    {
+        LogError("Could not initialize graphics for the selected project.");
+        return;
+    }
+    m_projectPath = path;
+    m_savedSettings = settings;
+    m_assetFolder.clear();
+    for (size_t channel = 0; channel < m_tintSliders.size(); ++channel)
+        SendMessageW(m_tintSliders[channel], TBM_SETPOS, TRUE, settings.backgroundTint[channel]);
+    UpdateBackgroundTint();
+    HandleCommand(Stop);
+    UpdateProjectControls();
+    RefreshAssets();
+    LogInfo("Project opened.");
+}
+
+bool Application::CreateAssetsPanel()
+{
+    constexpr int top = ToolbarHeight + ViewportHeight;
+    m_assetLocation = CreateWindowExW(0, L"STATIC", L"Assets", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS,
+        10, top + 4, AssetsWidth - 242, 21, m_window, nullptr, m_instance, nullptr);
+    m_assetUp = CreateWindowExW(0, L"BUTTON", L"Up", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        AssetsWidth - 224, top + 2, 44, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetUp)), m_instance, nullptr);
+    const HWND refresh = CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        AssetsWidth - 80, top + 2, 70, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(RefreshAssetList)), m_instance, nullptr);
+    const HWND newScript = CreateWindowExW(0, L"BUTTON", L"New Script", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        AssetsWidth - 174, top + 2, 88, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(NewScriptMenu)), m_instance, nullptr);
+    m_assets = CreateWindowExW(0, L"LISTBOX", nullptr,
+        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
+        10, top + 25, AssetsWidth - 20, ConsoleHeight - 32, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetList)), m_instance, nullptr);
+    if (!m_assetLocation || !m_assetUp || !refresh || !newScript || !m_assets)
+    {
+        LogError("Could not create the assets panel.");
+        return false;
+    }
+    RefreshAssets();
+    return true;
+}
+
+std::filesystem::path Application::AssetDirectory() const
+{
+    const auto root = m_projectPath.parent_path() / L"Assets";
+    return m_assetFolder.empty() ? root : root / m_assetFolder;
+}
+
+void Application::OpenSelectedAssetFolder()
+{
+    const auto selected = SendMessageW(m_assets, LB_GETCURSEL, 0, 0);
+    if (selected == LB_ERR)
+        return;
+    const auto length = SendMessageW(m_assets, LB_GETTEXTLEN, selected, 0);
+    if (length <= 1)
+        return;
+
+    std::wstring name(static_cast<size_t>(length) + 1, L'\0');
+    if (SendMessageW(m_assets, LB_GETTEXT, selected, reinterpret_cast<LPARAM>(name.data())) != length)
+        return;
+    name.resize(static_cast<size_t>(length));
+    if (!name.ends_with(L'/'))
+        return;
+    name.pop_back();
+
+    // A junction or symlink may point outside this project's Assets directory.
+    const DWORD attributes = GetFileAttributesW((AssetDirectory() / name).c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    {
+        LogError("Could not open the selected asset folder.");
+        RefreshAssets();
+        return;
+    }
+    m_assetFolder /= name;
+    RefreshAssets();
+}
+
+void Application::ShowNewScriptMenu()
+{
+    const HMENU menu = CreatePopupMenu();
+    if (!menu)
+    {
+        LogWin32Error("CreatePopupMenu (New Script)", GetLastError());
+        return;
+    }
+    AppendMenuW(menu, MF_STRING, NewCSharpScript, L"C# Script");
+    AppendMenuW(menu, MF_STRING, NewCppScript, L"C++ Script");
+    RECT button{};
+    GetWindowRect(GetDlgItem(m_window, NewScriptMenu), &button);
+    const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
+        button.left, button.bottom, 0, m_window, nullptr);
+    DestroyMenu(menu);
+    if (command)
+        HandleCommand(command);
+}
+
+void Application::CreateScript(bool managed)
+{
+    if (m_projectPath.empty())
+        return;
+
+    const auto directory = AssetDirectory();
+    std::error_code error;
+    std::filesystem::create_directory(directory, error);
+    if (error)
+    {
+        LogError("Could not create the project's Assets folder.");
+        return;
+    }
+
+    for (int number = 1; number <= 1000; ++number)
+    {
+        const std::string name = number == 1 ? "NewScript" : std::format("NewScript{}", number);
+        const std::string filename = name + (managed ? ".cs" : ".cpp");
+        const auto path = directory / filename;
+        const auto source = managed
+            ? std::format("namespace Hiro.Game;\r\n\r\npublic static class {}\r\n{{\r\n}}\r\n", name)
+            : std::format("namespace Hiro::Game\r\n{{\r\nstruct {}\r\n{{\r\n}};\r\n}}\r\n", name);
+
+        // Claim the name and create the file in one operation so a collision cannot overwrite an asset.
+        const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+            CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            const DWORD failure = GetLastError();
+            if (failure == ERROR_FILE_EXISTS || failure == ERROR_ALREADY_EXISTS)
+                continue;
+            LogWin32Error("Create script", failure);
+            return;
+        }
+
+        DWORD written = 0;
+        const BOOL success = WriteFile(file, source.data(), static_cast<DWORD>(source.size()), &written, nullptr);
+        const DWORD failure = success ? ERROR_WRITE_FAULT : GetLastError();
+        CloseHandle(file);
+        if (!success || written != source.size())
+        {
+            DeleteFileW(path.c_str());
+            LogWin32Error("Write script", failure);
+            return;
+        }
+
+        RefreshAssets();
+        const auto nameInList = path.filename().wstring();
+        SendMessageW(m_assets, LB_SELECTSTRING, static_cast<WPARAM>(-1),
+            reinterpret_cast<LPARAM>(nameInList.c_str()));
+        LogInfo(std::format("Created {}.", filename).c_str());
+        return;
+    }
+    LogError("Could not find an available script name.");
+}
+
+void Application::RefreshAssets()
+{
+    auto location = std::filesystem::path(L"Assets");
+    if (!m_assetFolder.empty())
+        location /= m_assetFolder;
+    SetWindowTextW(m_assetLocation, location.generic_wstring().c_str());
+    EnableWindow(m_assetUp, !m_assetFolder.empty());
+
+    std::vector<std::wstring> entries;
+    if (m_projectPath.empty())
+        entries.emplace_back(L"Open a .hiro project to browse assets.");
+    else
+    {
+        // Keep paths relative to the project, regardless of the engine's working directory.
+        std::error_code error;
+        std::filesystem::directory_iterator item(AssetDirectory(), error);
+        const std::filesystem::directory_iterator end;
+        for (; !error && item != end; item.increment(error))
+        {
+            auto name = item->path().filename().wstring();
+            if (item->is_directory(error))
+                name += L"/";
+            if (!error)
+                entries.push_back(std::move(name));
+        }
+        if (error && error != std::errc::no_such_file_or_directory)
+        {
+            LogError("Could not read the project's Assets folder.");
+            entries = {L"Could not read Assets."};
+        }
+        else if (entries.empty())
+            entries.emplace_back(L"No assets yet.");
+        else
+            std::ranges::sort(entries);
+    }
+    SendMessageW(m_assets, LB_RESETCONTENT, 0, 0);
+    for (const auto& entry : entries)
+        SendMessageW(m_assets, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(entry.c_str()));
+}
+
 bool Application::CreateConsolePanel()
 {
     constexpr int top = ToolbarHeight + ViewportHeight;
-    constexpr int inset = 10;
+    constexpr int left = AssetsWidth + 10;
+    constexpr int width = EditorWidth - left - 10;
     const HWND label = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
-        inset, top + 4, EditorWidth - 2 * inset, 21, m_window, nullptr, m_instance, nullptr);
+        left, top + 4, width, 21, m_window, nullptr, m_instance, nullptr);
     m_console = CreateWindowExW(0, L"LISTBOX", nullptr,
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED |
         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
-        inset, top + 25, EditorWidth - 2 * inset, ConsoleHeight - 32, m_window,
+        left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
     if (!label || !m_console)
     {
@@ -362,6 +641,20 @@ void Application::HandleCommand(UINT command)
 {
     switch (command)
     {
+    case RefreshAssetList:
+        RefreshAssets();
+        return;
+    case AssetUp:
+        m_assetFolder = m_assetFolder.parent_path();
+        RefreshAssets();
+        return;
+    case NewScriptMenu:
+        ShowNewScriptMenu();
+        return;
+    case NewCSharpScript:
+    case NewCppScript:
+        CreateScript(command == NewCSharpScript);
+        return;
     case Play:
         if (m_playback != Playback::Playing)
         {
@@ -386,16 +679,15 @@ void Application::HandleCommand(UINT command)
             LogError("Could not change the editor graphics API.");
         return;
     case Exit:
-        PostQuitMessage(0);
+        if (ConfirmProjectChange())
+            PostQuitMessage(0);
+        return;
+    case Open:
+        ChooseProject();
         return;
     case Save:
-        if (m_projectPath.empty())
-            return;
-        if (SaveProject(m_projectPath, {m_api, m_backgroundTint}))
-            LogInfo("Project saved.");
-        else
-            MessageBoxW(m_window, L"Could not save the project. See the console for details.",
-                L"Hiro", MB_OK | MB_ICONERROR);
+        if (!m_projectPath.empty())
+            SaveCurrentProject();
         return;
     case ResetTint:
         for (const HWND slider : m_tintSliders)
@@ -438,7 +730,15 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         if (app)
         {
             if (message == WM_COMMAND)
-                app->HandleCommand(LOWORD(wParam));
+            {
+                if (LOWORD(wParam) == AssetList)
+                {
+                    if (HIWORD(wParam) == LBN_DBLCLK)
+                        app->OpenSelectedAssetFolder();
+                }
+                else
+                    app->HandleCommand(LOWORD(wParam));
+            }
             else if (lParam != 0)
                 app->UpdateBackgroundTint();
         }
@@ -446,7 +746,9 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     }
     if (message == WM_CLOSE)
     {
-        PostQuitMessage(0);
+        const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (app)
+            app->HandleCommand(Exit);
         return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
