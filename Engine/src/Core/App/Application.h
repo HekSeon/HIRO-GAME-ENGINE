@@ -124,6 +124,7 @@ private:
     HACCEL m_shortcuts = nullptr;
     bool m_titleDirty = false;
     HWND m_viewport = nullptr;
+    std::array<HWND, 4> m_viewportToolbar{};
     HWND m_play = nullptr;
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;

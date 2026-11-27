@@ -35,6 +35,7 @@ constexpr int SceneWidth = 160;
 constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
+constexpr int ViewportToolbarHeight = 28;
 constexpr int TransportButtonWidth = 76;
 constexpr int TransportButtonSpacing = 6;
 constexpr int TransportWidth = 3 * TransportButtonWidth + 2 * TransportButtonSpacing;
@@ -319,6 +320,23 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         LogError("Could not create the editor toolbar.");
         return false;
     }
+    m_viewportToolbar[0] = CreateWindowExW(0, L"STATIC", L"Viewport", WS_CHILD | WS_VISIBLE,
+        SceneWidth + 8, ToolbarHeight + 6, 72, 20, m_window, nullptr, instance, nullptr);
+    constexpr std::array viewportActions{
+        std::pair{ToggleViewportGrid, L"Grid: On"}, std::pair{ToggleViewportSnap, L"Snap: Off"},
+        std::pair{FrameSelected, L"Frame"}};
+    for (std::size_t index = 0; index < viewportActions.size(); ++index)
+    {
+        const auto& [action, label] = viewportActions[index];
+        m_viewportToolbar[index + 1] = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+            SceneWidth + 84 + static_cast<int>(index) * 65, ToolbarHeight + 3, 60, 22,
+            m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(action)), instance, nullptr);
+    }
+    if (std::ranges::find(m_viewportToolbar, nullptr) != m_viewportToolbar.end())
+    {
+        LogError("Could not create the viewport toolbar.");
+        return false;
+    }
 
     UpdateTransport();
     if (!CreateScenePanels() || !CreateAssetsPanel() || !CreateConsolePanel() ||
@@ -352,7 +370,8 @@ void Application::CaptureLayout()
     for (HWND child = GetWindow(m_window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
         if (child == m_viewport || child == m_play || child == m_pause || child == m_stop ||
-            child == m_previewStatus || child == m_buildStatus)
+            child == m_previewStatus || child == m_buildStatus ||
+            std::ranges::find(m_viewportToolbar, child) != m_viewportToolbar.end())
             continue;
         RECT original{};
         GetWindowRect(child, &original);
@@ -433,8 +452,13 @@ void Application::LayoutEditor()
     const int statusWidth = (std::max)(0, clientWidth - 15 - statusLeft);
     SetWindowPos(m_previewStatus, nullptr, statusLeft, 3, statusWidth, 18, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_buildStatus, nullptr, statusLeft, 22, statusWidth, 17, SWP_NOZORDER | SWP_NOACTIVATE);
-    SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight, inspectorLeft - sceneWidth,
-        contentHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(m_viewportToolbar[0], nullptr, sceneWidth + 8, ToolbarHeight + 6, 72, 20,
+        SWP_NOZORDER | SWP_NOACTIVATE);
+    for (std::size_t index = 1; index < m_viewportToolbar.size(); ++index)
+        SetWindowPos(m_viewportToolbar[index], nullptr, sceneWidth + 84 + static_cast<int>(index - 1) * 65,
+            ToolbarHeight + 3, 60, 22, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight + ViewportToolbarHeight, inspectorLeft - sceneWidth,
+        (std::max)(1, contentHeight - ViewportToolbarHeight), SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(m_window, nullptr, TRUE);
 }
 
@@ -2405,11 +2429,13 @@ void Application::HandleCommand(UINT command)
         return;
     case ToggleViewportGrid:
         m_showViewportGrid = !m_showViewportGrid;
+        SetWindowTextW(m_viewportToolbar[1], m_showViewportGrid ? L"Grid: On" : L"Grid: Off");
         CheckMenuItem(GetMenu(m_window), ToggleViewportGrid, MF_BYCOMMAND |
             (m_showViewportGrid ? MF_CHECKED : MF_UNCHECKED));
         return;
     case ToggleViewportSnap:
         m_snapToViewportGrid = !m_snapToViewportGrid;
+        SetWindowTextW(m_viewportToolbar[2], m_snapToViewportGrid ? L"Snap: On" : L"Snap: Off");
         CheckMenuItem(GetMenu(m_window), ToggleViewportSnap, MF_BYCOMMAND |
             (m_snapToViewportGrid ? MF_CHECKED : MF_UNCHECKED));
         return;
