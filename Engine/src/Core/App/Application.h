@@ -88,6 +88,7 @@ private:
     void LayoutEditor();
     enum class PanelDivider { None, Scene, Inspector, Assets };
     PanelDivider DividerAt(POINT point) const;
+    int AssetsPanelWidth(int clientWidth) const;
     bool HandlePanelResize(UINT message, LPARAM lParam);
 
     HWND m_window = nullptr;
