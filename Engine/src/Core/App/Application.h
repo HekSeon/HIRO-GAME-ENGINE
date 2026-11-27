@@ -53,6 +53,7 @@ private:
         std::array<int, 3> tint;
         std::array<int, 2> position;
         int scale;
+        int rotation;
         bool operator==(const SceneEdit&) const = default;
     };
     SceneEdit CurrentSceneEdit() const;
@@ -86,11 +87,12 @@ private:
     std::array<int, 2> m_dragPosition{};
     std::filesystem::path m_assetFolder;
     std::uint64_t m_logRevision = 0;
-    std::array<HWND, 3> m_inspectorSliders{};
-    std::array<HWND, 3> m_inspectorLabels{};
+    std::array<HWND, 4> m_inspectorSliders{};
+    std::array<HWND, 4> m_inspectorLabels{};
     std::array<int, 3> m_backgroundTint{};
     std::array<int, 2> m_meshPosition{};
     int m_meshScale = DefaultMeshScale;
+    int m_meshRotation = 0;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     HMENU m_fileMenu = nullptr;

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#include <numbers>
 #include <string>
 #include <string_view>
 
@@ -63,9 +64,11 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view tintKey = "background_tint=";
     constexpr std::string_view positionKey = "mesh_position=";
     constexpr std::string_view scaleKey = "mesh_scale=";
+    constexpr std::string_view rotationKey = "mesh_rotation=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
+    bool hasRotation = false;
     std::string line;
     while (std::getline(file, line))
     {
@@ -85,6 +88,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
                 return false;
             loaded.meshScale = scale[0];
             hasScale = true;
+        }
+        else if (!hasRotation && field.starts_with(rotationKey))
+        {
+            std::array<int, 1> rotation{};
+            if (!ParseComponents(field.substr(rotationKey.size()), rotation, -MaxMeshRotation, MaxMeshRotation))
+                return false;
+            loaded.meshRotation = rotation[0];
+            hasRotation = true;
         }
         else
             return false;
@@ -111,7 +122,7 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << "\nbackground_tint=" << settings.backgroundTint[0] << ',' << settings.backgroundTint[1]
          << ',' << settings.backgroundTint[2] << "\nmesh_position="
          << settings.meshPosition[0] << ',' << settings.meshPosition[1]
-         << "\nmesh_scale=" << settings.meshScale << '\n';
+         << "\nmesh_scale=" << settings.meshScale << "\nmesh_rotation=" << settings.meshRotation << '\n';
     file.close();
     if (!file)
     {
@@ -142,8 +153,9 @@ ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint)
 }
 
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
-    const std::array<int, 2>& position, int scale)
+    const std::array<int, 2>& position, int scale, int rotation)
 {
-    return {ApplyBackgroundTint(color, tint), {position[0] / 100.0f, position[1] / 100.0f}, scale / 100.0f};
+    return {ApplyBackgroundTint(color, tint), {position[0] / 100.0f, position[1] / 100.0f},
+        scale / 100.0f, rotation * (std::numbers::pi_v<float> / 180.0f)};
 }
 }

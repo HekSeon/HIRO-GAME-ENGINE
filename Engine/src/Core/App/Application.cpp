@@ -6,6 +6,7 @@
 #include <commdlg.h>
 #include <windowsx.h>
 #include <cmath>
+#include <numbers>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -31,7 +32,7 @@ constexpr COLORREF EditorText = RGB(239, 233, 225);
 constexpr COLORREF EditorAccent = RGB(248, 179, 73);
 constexpr UINT LogoId = 201;
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
-constexpr std::array<const wchar_t*, 3> TransformLabels{L"X", L"Y", L"Scale"};
+constexpr std::array<const wchar_t*, 4> TransformLabels{L"X", L"Y", L"Scale", L"Rotation"};
 enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
@@ -119,6 +120,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_backgroundTint = settings.backgroundTint;
     m_meshPosition = settings.meshPosition;
     m_meshScale = settings.meshScale;
+    m_meshRotation = settings.meshRotation;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -242,7 +244,7 @@ void Application::UpdateProjectControls()
 
 bool Application::HasUnsavedChanges() const
 {
-    return m_savedSettings != ProjectSettings{m_api, m_backgroundTint, m_meshPosition, m_meshScale};
+    return m_savedSettings != ProjectSettings{m_api, m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation};
 }
 
 void Application::UpdateProjectTitle()
@@ -257,7 +259,7 @@ void Application::UpdateProjectTitle()
 
 bool Application::SaveCurrentProject()
 {
-    const ProjectSettings settings{m_api, m_backgroundTint, m_meshPosition, m_meshScale};
+    const ProjectSettings settings{m_api, m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -327,6 +329,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.backgroundTint = m_backgroundTint;
             settings.meshPosition = m_meshPosition;
             settings.meshScale = m_meshScale;
+            settings.meshRotation = m_meshRotation;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -363,6 +366,7 @@ void Application::ChooseProject(ProjectDialog action)
     m_backgroundTint = settings.backgroundTint;
     m_meshPosition = settings.meshPosition;
     m_meshScale = settings.meshScale;
+    m_meshRotation = settings.meshRotation;
     ShowInspectorSelection();
     HandleCommand(Stop);
     UpdateProjectControls();
@@ -682,7 +686,7 @@ bool Application::CreateScenePanels()
     m_inspectorTitle = create(L"STATIC", L"Background tint", SS_LEFT,
         inspectorLeft, panelTop + 26, InspectorWidth - 20, 23);
     m_inspectorReset = create(L"BUTTON", L"Reset Tint", BS_OWNERDRAW,
-        inspectorLeft, panelTop + 238, InspectorWidth - 20, 28, ResetInspector);
+        inspectorLeft, panelTop + 295, InspectorWidth - 20, 28, ResetInspector);
     if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
         SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background")) < 0 ||
         SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Triangle")) < 0)
@@ -692,10 +696,10 @@ bool Application::CreateScenePanels()
     }
     SendMessageW(m_sceneList, LB_SETCURSEL, 0, 0);
 
-    for (size_t channel = 0; channel < ColorChannels.size(); ++channel)
+    for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
     {
         const int y = panelTop + 59 + static_cast<int>(channel) * 58;
-        m_inspectorLabels[channel] = create(L"STATIC", ColorChannels[channel], SS_LEFT,
+        m_inspectorLabels[channel] = create(L"STATIC", L"", SS_LEFT,
             inspectorLeft, y, InspectorWidth - 20, 22);
         m_inspectorSliders[channel] = create(TRACKBAR_CLASSW, nullptr, TBS_HORZ | TBS_NOTICKS,
             inspectorLeft, y + 22, InspectorWidth - 20, 28);
@@ -715,12 +719,16 @@ void Application::ShowInspectorSelection()
     SetWindowTextW(m_inspectorReset, m_meshSelected ? L"Reset Transform" : L"Reset Tint");
 
     // Both properties reuse the controls, but retain separate values in project state.
-    for (size_t index = 0; index < m_inspectorSliders.size(); ++index)
+    ShowWindow(m_inspectorLabels.back(), m_meshSelected ? SW_SHOW : SW_HIDE);
+    ShowWindow(m_inspectorSliders.back(), m_meshSelected ? SW_SHOW : SW_HIDE);
+    const size_t count = m_meshSelected ? m_inspectorSliders.size() : m_backgroundTint.size();
+    for (size_t index = 0; index < count; ++index)
     {
         const bool scale = index == m_meshPosition.size();
-        const int minimum = !m_meshSelected ? 0 : scale ? MinMeshScale : -MaxPositionPercent;
-        const int maximum = !m_meshSelected ? MaxTintPercent : scale ? MaxMeshScale : MaxPositionPercent;
-        const int value = !m_meshSelected ? m_backgroundTint[index] : scale ? m_meshScale : m_meshPosition[index];
+        const bool rotation = index == m_inspectorSliders.size() - 1;
+        const int minimum = !m_meshSelected ? 0 : scale ? MinMeshScale : rotation ? -MaxMeshRotation : -MaxPositionPercent;
+        const int maximum = !m_meshSelected ? MaxTintPercent : scale ? MaxMeshScale : rotation ? MaxMeshRotation : MaxPositionPercent;
+        const int value = !m_meshSelected ? m_backgroundTint[index] : scale ? m_meshScale : rotation ? m_meshRotation : m_meshPosition[index];
         SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMIN, FALSE, minimum);
         SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMAX, FALSE, maximum);
         SendMessageW(m_inspectorSliders[index], TBM_SETPOS, TRUE, value);
@@ -730,23 +738,27 @@ void Application::ShowInspectorSelection()
 
 void Application::ReadInspectorValues()
 {
-    for (size_t index = 0; index < m_inspectorSliders.size(); ++index)
+    const size_t count = m_meshSelected ? m_inspectorSliders.size() : m_backgroundTint.size();
+    for (size_t index = 0; index < count; ++index)
     {
         const int value = static_cast<int>(SendMessageW(m_inspectorSliders[index], TBM_GETPOS, 0, 0));
         if (!m_meshSelected)
             m_backgroundTint[index] = value;
         else if (index == m_meshPosition.size())
             m_meshScale = value;
+        else if (index == m_inspectorSliders.size() - 1)
+            m_meshRotation = value;
         else
             m_meshPosition[index] = value;
-        const auto label = std::format(L"{}  {}%", m_meshSelected ? TransformLabels[index] : ColorChannels[index], value);
+        const auto label = std::format(L"{}  {}{}", m_meshSelected ? TransformLabels[index] : ColorChannels[index],
+            value, index == m_inspectorSliders.size() - 1 ? L"\u00B0" : L"%");
         SetWindowTextW(m_inspectorLabels[index], label.c_str());
     }
 }
 
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
-    return {m_backgroundTint, m_meshPosition, m_meshScale};
+    return {m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation};
 }
 
 void Application::UpdateEditMenu() const
@@ -779,6 +791,7 @@ void Application::RestoreSceneEdit(bool redo)
     m_backgroundTint = edit.tint;
     m_meshPosition = edit.position;
     m_meshScale = edit.scale;
+    m_meshRotation = edit.rotation;
     ShowInspectorSelection();
     UpdateEditMenu();
 }
@@ -827,8 +840,13 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     {
         // Undo the render transform before testing against the source vertices.
         const float scale = app.m_meshScale / 100.0f;
-        const float x = (2.0f * cursor.x / ViewportWidth - 1.0f - app.m_meshPosition[0] / 100.0f) / scale;
-        const float y = (1.0f - 2.0f * cursor.y / ViewportHeight - app.m_meshPosition[1] / 100.0f) / scale;
+        const float u = (2.0f * cursor.x / ViewportWidth - 1.0f - app.m_meshPosition[0] / 100.0f) / scale;
+        const float v = (1.0f - 2.0f * cursor.y / ViewportHeight - app.m_meshPosition[1] / 100.0f) / scale;
+        const float angle = app.m_meshRotation * (std::numbers::pi_v<float> / 180.0f);
+        const float cosine = std::cos(angle);
+        const float sine = std::sin(angle);
+        const float x = cosine * u + sine * v;
+        const float y = -sine * u + cosine * v;
         // The preview triangle's vertices have clockwise winding in clip space.
         for (size_t index = 0; index < 3; ++index)
         {
@@ -901,7 +919,7 @@ bool Application::Render(const ClearColor& color)
     if (m_titleDirty != HasUnsavedChanges())
         UpdateProjectTitle();
     RefreshConsole();
-    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_meshPosition, m_meshScale));
+    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation));
 }
 
 bool Application::TestPreviewControls()
@@ -1011,6 +1029,7 @@ void Application::HandleCommand(UINT command)
         {
             m_meshPosition.fill(0);
             m_meshScale = DefaultMeshScale;
+            m_meshRotation = 0;
         }
         else
             m_backgroundTint.fill(DefaultTintPercent);
