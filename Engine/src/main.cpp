@@ -83,7 +83,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 }
 
 template<typename IsEditorMinimized, typename RenderFrame>
-int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame)
+int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame, const Hiro::Application* editor = nullptr)
 {
     while (true)
     {
@@ -92,6 +92,8 @@ int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame)
         {
             if (message.message == WM_QUIT)
                 return static_cast<int>(message.wParam);
+            if (editor && editor->TranslateShortcut(message))
+                continue;
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
@@ -157,7 +159,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
         editor.Show(showCommand);
         return RunFrames([&] { return editor.IsEditorMinimized(); },
-            [&] { return editor.Render(updateBackground(editor.ElapsedSeconds())); });
+            [&] { return editor.Render(updateBackground(editor.ElapsedSeconds())); }, &editor);
     }
 
     WNDCLASSEXW windowClass{};

@@ -17,6 +17,7 @@ public:
     bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
         const ProjectSettings& settings);
     void Show(int showCommand) const;
+    bool TranslateShortcut(MSG& message) const;
     bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
     bool Render(const ClearColor& color);
@@ -42,6 +43,8 @@ private:
     bool SaveCurrentProject();
     bool ConfirmProjectChange();
     void UpdateProjectControls();
+    void UpdateProjectTitle();
+    bool HasUnsavedChanges() const;
     void RefreshConsole();
     void ReadInspectorValues();
     void ShowInspectorSelection();
@@ -60,6 +63,8 @@ private:
     void UpdateTransport() const;
 
     HWND m_window = nullptr;
+    HACCEL m_shortcuts = nullptr;
+    bool m_titleDirty = false;
     HWND m_viewport = nullptr;
     HWND m_play = nullptr;
     HWND m_pause = nullptr;

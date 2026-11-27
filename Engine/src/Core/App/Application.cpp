@@ -103,6 +103,8 @@ void DrawConsoleLine(const DRAWITEMSTRUCT& item)
 
 Application::~Application()
 {
+    if (m_shortcuts)
+        DestroyAcceleratorTable(m_shortcuts);
     m_renderer.reset();
     if (m_window)
         DestroyWindow(m_window);
@@ -155,17 +157,17 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
 
-    AppendMenuW(file, MF_STRING, Open, L"&Open Project...");
-    AppendMenuW(file, MF_STRING, Save, L"&Save Project");
-    AppendMenuW(file, MF_STRING, NewProject, L"&New Project...");
-    AppendMenuW(file, MF_STRING, SaveProjectAs, L"Save Project &As...");
+    AppendMenuW(file, MF_STRING, Open, L"&Open Project...\tCtrl+O");
+    AppendMenuW(file, MF_STRING, Save, L"&Save Project\tCtrl+S");
+    AppendMenuW(file, MF_STRING, NewProject, L"&New Project...\tCtrl+N");
+    AppendMenuW(file, MF_STRING, SaveProjectAs, L"Save Project &As...\tCtrl+Shift+S");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
     AppendMenuW(graphics, MF_STRING, SelectDx12, L"DirectX 12");
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
-    AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo");
-    AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settingsMenu), L"Engine Settings");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
@@ -180,6 +182,20 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_graphicsMenu = graphics;
     m_fileMenu = file;
     m_editMenu = edit;
+    ACCEL shortcuts[]{
+        {FVIRTKEY | FCONTROL, 'O', Open},
+        {FVIRTKEY | FCONTROL, 'S', Save},
+        {FVIRTKEY | FCONTROL, 'N', NewProject},
+        {FVIRTKEY | FCONTROL | FSHIFT, 'S', SaveProjectAs},
+        {FVIRTKEY | FCONTROL, 'Z', UndoScene},
+        {FVIRTKEY | FCONTROL, 'Y', RedoScene}
+    };
+    m_shortcuts = CreateAcceleratorTableW(shortcuts, static_cast<int>(std::size(shortcuts)));
+    if (!m_shortcuts)
+    {
+        LogWin32Error("CreateAcceleratorTableW", GetLastError());
+        return false;
+    }
 
     constexpr int buttonWidth = 76;
     constexpr int buttonSpacing = 6;
@@ -216,13 +232,26 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
 void Application::UpdateProjectControls()
 {
     const bool hasProject = !m_projectPath.empty();
-    const std::wstring title = std::wstring(L"Hiro | ") +
-        (hasProject ? m_projectPath.filename().wstring() : L"Untitled");
-    SetWindowTextW(m_window, title.c_str());
+    UpdateProjectTitle();
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableWindow(GetDlgItem(m_window, RefreshAssetList), hasProject);
     EnableWindow(GetDlgItem(m_window, NewScriptMenu), hasProject);
     EnableWindow(GetDlgItem(m_window, ImportAssetFile), hasProject);
+}
+
+bool Application::HasUnsavedChanges() const
+{
+    return m_savedSettings != ProjectSettings{m_api, m_backgroundTint, m_meshPosition};
+}
+
+void Application::UpdateProjectTitle()
+{
+    m_titleDirty = HasUnsavedChanges();
+    std::wstring title = L"Hiro | ";
+    title += m_projectPath.empty() ? L"Untitled" : m_projectPath.filename().wstring();
+    if (m_titleDirty)
+        title += L" *";
+    SetWindowTextW(m_window, title.c_str());
 }
 
 bool Application::SaveCurrentProject()
@@ -235,13 +264,14 @@ bool Application::SaveCurrentProject()
         return false;
     }
     m_savedSettings = settings;
+    UpdateProjectTitle();
     LogInfo("Project saved.");
     return true;
 }
 
 bool Application::ConfirmProjectChange()
 {
-    if (m_savedSettings == ProjectSettings{m_api, m_backgroundTint, m_meshPosition})
+    if (!HasUnsavedChanges())
         return true;
     if (m_projectPath.empty())
         return MessageBoxW(m_window, L"Discard the unsaved settings?", L"Hiro",
@@ -844,6 +874,11 @@ void Application::Show(int showCommand) const
     ShowWindow(m_window, showCommand);
 }
 
+bool Application::TranslateShortcut(MSG& message) const
+{
+    return TranslateAcceleratorW(m_window, m_shortcuts, &message) != 0;
+}
+
 bool Application::IsEditorMinimized() const
 {
     return IsIconic(m_window) != FALSE;
@@ -858,6 +893,8 @@ float Application::ElapsedSeconds() const
 
 bool Application::Render(const ClearColor& color)
 {
+    if (m_titleDirty != HasUnsavedChanges())
+        UpdateProjectTitle();
     RefreshConsole();
     return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_meshPosition));
 }
