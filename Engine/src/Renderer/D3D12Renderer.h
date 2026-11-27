@@ -18,7 +18,7 @@ public:
     D3D12Renderer& operator=(const D3D12Renderer&) = delete;
 
     bool Initialize(HWND window) override;
-    bool Render(const ClearColor& color) override;
+    bool Render(const SceneFrame& frame) override;
 
 private:
     static constexpr UINT BufferCount = 2;

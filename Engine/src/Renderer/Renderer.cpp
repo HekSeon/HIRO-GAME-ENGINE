@@ -14,13 +14,14 @@ class D3D11Renderer final : public RenderBackend
 {
 public:
     bool Initialize(HWND window) override;
-    bool Render(const ClearColor& color) override;
+    bool Render(const SceneFrame& frame) override;
 
 private:
     D3D11Device m_device;
     SwapChain m_swapChain;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_backBufferView;
     Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertices;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> m_transform;
     Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
     Microsoft::WRL::ComPtr<ID3D11InputLayout> m_layout;
@@ -57,23 +58,33 @@ bool D3D11Renderer::Initialize(HWND window)
     buffer.Usage = D3D11_USAGE_IMMUTABLE;
     buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     const D3D11_SUBRESOURCE_DATA initial{PreviewTriangle, 0, 0};
+    D3D11_BUFFER_DESC transform{};
+    transform.ByteWidth = sizeof(float) * 4;
+    transform.Usage = D3D11_USAGE_DEFAULT;
+    transform.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     return CheckHResult("ID3D11Device::CreateVertexShader", device->CreateVertexShader(
             vertex->GetBufferPointer(), vertex->GetBufferSize(), nullptr, &m_vertexShader)) &&
         CheckHResult("ID3D11Device::CreatePixelShader", device->CreatePixelShader(
             pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr, &m_pixelShader)) &&
         CheckHResult("ID3D11Device::CreateInputLayout", device->CreateInputLayout(
             elements, 2, vertex->GetBufferPointer(), vertex->GetBufferSize(), &m_layout)) &&
-        CheckHResult("ID3D11Device::CreateBuffer (vertices)", device->CreateBuffer(&buffer, &initial, &m_vertices));
+        CheckHResult("ID3D11Device::CreateBuffer (vertices)", device->CreateBuffer(&buffer, &initial, &m_vertices)) &&
+        CheckHResult("ID3D11Device::CreateBuffer (transform)", device->CreateBuffer(&transform, nullptr, &m_transform));
 }
 
-bool D3D11Renderer::Render(const ClearColor& color)
+bool D3D11Renderer::Render(const SceneFrame& frame)
 {
     auto* context = m_device.GetDeviceContext();
     auto* target = m_backBufferView.Get();
     auto* vertices = m_vertices.Get();
     constexpr UINT stride = sizeof(PreviewVertex);
     constexpr UINT offset = 0;
-    context->ClearRenderTargetView(target, color.data());
+    auto* transform = m_transform.Get();
+    // Direct3D 11 constant-buffer storage is aligned to a full 16-byte register.
+    const float position[4]{frame.meshPosition[0], frame.meshPosition[1], 0, 0};
+    context->UpdateSubresource(transform, 0, nullptr, position, 0, 0);
+    context->VSSetConstantBuffers(0, 1, &transform);
+    context->ClearRenderTargetView(target, frame.background.data());
     context->OMSetRenderTargets(1, &target, nullptr);
     context->RSSetViewports(1, &m_viewport);
     context->IASetInputLayout(m_layout.Get());

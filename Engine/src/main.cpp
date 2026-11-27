@@ -196,8 +196,8 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     const auto renderProject = [&](float elapsedSeconds)
     {
-        return renderer->Render(Hiro::ApplyBackgroundTint(
-            updateBackground(elapsedSeconds), options.project.backgroundTint));
+        return renderer->Render(Hiro::BuildSceneFrame(
+            updateBackground(elapsedSeconds), options.project.backgroundTint, options.project.meshPosition));
     };
 
     if (options.renderSmokeTest)

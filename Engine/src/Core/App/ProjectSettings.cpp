@@ -11,19 +11,20 @@ namespace Hiro
 {
 namespace
 {
-bool ParseTint(std::string_view text, std::array<int, 3>& tint)
+template<size_t Size>
+bool ParseComponents(std::string_view text, std::array<int, Size>& values, int minimum, int maximum)
 {
-    for (size_t channel = 0; channel < tint.size(); ++channel)
+    for (size_t channel = 0; channel < values.size(); ++channel)
     {
         const auto comma = text.find(',');
-        if ((comma == text.npos) != (channel == tint.size() - 1))
+        if ((comma == text.npos) != (channel == values.size() - 1))
             return false;
 
         const auto component = text.substr(0, comma);
         const char* end = component.data() + component.size();
-        const auto result = std::from_chars(component.data(), end, tint[channel]);
+        const auto result = std::from_chars(component.data(), end, values[channel]);
         if (result.ec != std::errc{} || result.ptr != end ||
-            tint[channel] < 0 || tint[channel] > MaxTintPercent)
+            values[channel] < minimum || values[channel] > maximum)
             return false;
 
         if (comma != text.npos)
@@ -58,18 +59,25 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     else
         return false;
 
-    // The tint entry is optional so existing version 1 projects retain their original colors.
-    constexpr std::string_view prefix = "background_tint=";
+    // Older version 1 projects use the defaults for missing fields.
+    constexpr std::string_view tintKey = "background_tint=";
+    constexpr std::string_view positionKey = "mesh_position=";
     bool hasTint = false;
+    bool hasPosition = false;
     std::string line;
     while (std::getline(file, line))
     {
         if (line.empty())
             continue;
-        if (hasTint || !line.starts_with(prefix) ||
-            !ParseTint(std::string_view(line).substr(prefix.size()), loaded.backgroundTint))
+        const std::string_view field(line);
+        if (!hasTint && field.starts_with(tintKey) &&
+            ParseComponents(field.substr(tintKey.size()), loaded.backgroundTint, 0, MaxTintPercent))
+            hasTint = true;
+        else if (!hasPosition && field.starts_with(positionKey) &&
+            ParseComponents(field.substr(positionKey.size()), loaded.meshPosition, -MaxPositionPercent, MaxPositionPercent))
+            hasPosition = true;
+        else
             return false;
-        hasTint = true;
     }
     if (!file.eof() || file.bad())
         return false;
@@ -91,7 +99,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     std::ofstream file{std::filesystem::path(tempPath)};
     file << "hiro=1\nrenderer=" << (settings.graphicsApi == GraphicsApi::Direct3D11 ? "dx11" : "dx12")
          << "\nbackground_tint=" << settings.backgroundTint[0] << ',' << settings.backgroundTint[1]
-         << ',' << settings.backgroundTint[2] << '\n';
+         << ',' << settings.backgroundTint[2] << "\nmesh_position="
+         << settings.meshPosition[0] << ',' << settings.meshPosition[1] << '\n';
     file.close();
     if (!file)
     {
@@ -118,5 +127,11 @@ ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint)
         color[channel] = std::clamp(color[channel] * scale, 0.0f, 1.0f);
     }
     return color;
+}
+
+SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
+    const std::array<int, 2>& position)
+{
+    return {ApplyBackgroundTint(color, tint), {position[0] / 100.0f, position[1] / 100.0f}};
 }
 }

@@ -87,7 +87,13 @@ bool D3D12Renderer::Initialize(HWND window)
 bool D3D12Renderer::CreatePreviewPipeline()
 {
     ComPtr<ID3DBlob> vertex, pixel, signature;
+    D3D12_ROOT_PARAMETER transform{};
+    transform.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    transform.Constants.Num32BitValues = 4;
+    transform.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
     D3D12_ROOT_SIGNATURE_DESC root{};
+    root.NumParameters = 1;
+    root.pParameters = &transform;
     root.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     if (!CompileBasicShaders(vertex, pixel) ||
         !CheckHResult("D3D12SerializeRootSignature", D3D12SerializeRootSignature(
@@ -150,7 +156,7 @@ bool D3D12Renderer::CreatePreviewPipeline()
     return true;
 }
 
-bool D3D12Renderer::Render(const ClearColor& color)
+bool D3D12Renderer::Render(const SceneFrame& frame)
 {
     if (!CheckHResult("ID3D12CommandAllocator::Reset", m_allocator->Reset()) ||
         !CheckHResult("ID3D12GraphicsCommandList::Reset", m_commands->Reset(m_allocator.Get(), m_pipeline.Get())))
@@ -168,8 +174,10 @@ bool D3D12Renderer::Render(const ClearColor& color)
     transition.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
     transition.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
     m_commands->ResourceBarrier(1, &transition);
-    m_commands->ClearRenderTargetView(target, color.data(), 0, nullptr);
+    m_commands->ClearRenderTargetView(target, frame.background.data(), 0, nullptr);
     m_commands->SetGraphicsRootSignature(m_rootSignature.Get());
+    const float position[4]{frame.meshPosition[0], frame.meshPosition[1], 0, 0};
+    m_commands->SetGraphicsRoot32BitConstants(0, 4, position, 0);
     m_commands->OMSetRenderTargets(1, &target, FALSE, nullptr);
     m_commands->RSSetViewports(1, &m_viewport);
     m_commands->RSSetScissorRects(1, &m_scissor);

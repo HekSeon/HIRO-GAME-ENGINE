@@ -37,7 +37,8 @@ private:
     bool ConfirmProjectChange();
     void UpdateProjectControls();
     void RefreshConsole();
-    void UpdateBackgroundTint();
+    void ReadInspectorValues();
+    void ShowInspectorSelection();
     bool SelectGraphicsApi(GraphicsApi api);
     void HandleCommand(UINT command);
     void UpdateTransport() const;
@@ -51,11 +52,16 @@ private:
     HWND m_assets = nullptr;
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;
+    HWND m_sceneList = nullptr;
+    HWND m_inspectorTitle = nullptr;
+    HWND m_inspectorReset = nullptr;
+    bool m_meshSelected = false;
     std::filesystem::path m_assetFolder;
     std::uint64_t m_logRevision = 0;
-    std::array<HWND, 3> m_tintSliders{};
-    std::array<HWND, 3> m_tintLabels{};
+    std::array<HWND, 3> m_inspectorSliders{};
+    std::array<HWND, 3> m_inspectorLabels{};
     std::array<int, 3> m_backgroundTint{};
+    std::array<int, 2> m_meshPosition{};
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     HMENU m_fileMenu = nullptr;

@@ -24,10 +24,11 @@ constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
 constexpr COLORREF ConsoleBackground = RGB(23, 25, 29);
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
+constexpr std::array<const wchar_t*, 2> PositionAxes{L"X", L"Y"};
 enum Command : UINT
 {
-    Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save,
-    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open
+    Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
+    RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList
 };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
@@ -68,6 +69,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_projectPath = projectPath;
     m_savedSettings = settings;
     m_backgroundTint = settings.backgroundTint;
+    m_meshPosition = settings.meshPosition;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -172,7 +174,7 @@ void Application::UpdateProjectControls()
 
 bool Application::SaveCurrentProject()
 {
-    const ProjectSettings settings{m_api, m_backgroundTint};
+    const ProjectSettings settings{m_api, m_backgroundTint, m_meshPosition};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -186,7 +188,7 @@ bool Application::SaveCurrentProject()
 
 bool Application::ConfirmProjectChange()
 {
-    if (m_savedSettings.graphicsApi == m_api && m_savedSettings.backgroundTint == m_backgroundTint)
+    if (m_savedSettings == ProjectSettings{m_api, m_backgroundTint, m_meshPosition})
         return true;
     if (m_projectPath.empty())
         return MessageBoxW(m_window, L"Discard the unsaved settings?", L"Hiro",
@@ -237,9 +239,9 @@ void Application::ChooseProject()
     m_projectPath = path;
     m_savedSettings = settings;
     m_assetFolder.clear();
-    for (size_t channel = 0; channel < m_tintSliders.size(); ++channel)
-        SendMessageW(m_tintSliders[channel], TBM_SETPOS, TRUE, settings.backgroundTint[channel]);
-    UpdateBackgroundTint();
+    m_backgroundTint = settings.backgroundTint;
+    m_meshPosition = settings.meshPosition;
+    ShowInspectorSelection();
     HandleCommand(Stop);
     UpdateProjectControls();
     RefreshAssets();
@@ -496,49 +498,73 @@ bool Application::CreateScenePanels()
     constexpr int panelTop = ToolbarHeight + 10;
     constexpr int inspectorLeft = SceneWidth + ViewportWidth + 10;
     const HWND sceneTitle = create(L"STATIC", L"Scene", SS_LEFT, 10, panelTop, SceneWidth - 20, 23);
-    const HWND sceneList = create(L"LISTBOX", nullptr, WS_BORDER,
-        10, panelTop + 26, SceneWidth - 20, 130);
+    m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | LBS_NOTIFY,
+        10, panelTop + 26, SceneWidth - 20, 130, SceneList);
     const HWND inspectorTitle = create(L"STATIC", L"Inspector", SS_LEFT,
         inspectorLeft, panelTop, InspectorWidth - 20, 23);
-    const HWND propertyTitle = create(L"STATIC", L"Background tint", SS_LEFT,
+    m_inspectorTitle = create(L"STATIC", L"Background tint", SS_LEFT,
         inspectorLeft, panelTop + 26, InspectorWidth - 20, 23);
-    const HWND reset = create(L"BUTTON", L"Reset Tint", BS_PUSHBUTTON,
-        inspectorLeft, panelTop + 238, InspectorWidth - 20, 28, ResetTint);
-    if (!sceneTitle || !sceneList || !inspectorTitle || !propertyTitle || !reset ||
-        SendMessageW(sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background")) < 0)
+    m_inspectorReset = create(L"BUTTON", L"Reset Tint", BS_PUSHBUTTON,
+        inspectorLeft, panelTop + 238, InspectorWidth - 20, 28, ResetInspector);
+    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
+        SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background")) < 0 ||
+        SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Triangle")) < 0)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
     }
-    SendMessageW(sceneList, LB_SETCURSEL, 0, 0);
+    SendMessageW(m_sceneList, LB_SETCURSEL, 0, 0);
 
     for (size_t channel = 0; channel < ColorChannels.size(); ++channel)
     {
         const int y = panelTop + 59 + static_cast<int>(channel) * 58;
-        m_tintLabels[channel] = create(L"STATIC", ColorChannels[channel], SS_LEFT,
+        m_inspectorLabels[channel] = create(L"STATIC", ColorChannels[channel], SS_LEFT,
             inspectorLeft, y, InspectorWidth - 20, 22);
-        m_tintSliders[channel] = create(TRACKBAR_CLASSW, nullptr, TBS_HORZ | TBS_NOTICKS,
+        m_inspectorSliders[channel] = create(TRACKBAR_CLASSW, nullptr, TBS_HORZ | TBS_NOTICKS,
             inspectorLeft, y + 22, InspectorWidth - 20, 28);
-        if (!m_tintLabels[channel] || !m_tintSliders[channel])
+        if (!m_inspectorLabels[channel] || !m_inspectorSliders[channel])
         {
             LogError("Could not create a background tint control.");
             return false;
         }
-        SendMessageW(m_tintSliders[channel], TBM_SETRANGE, FALSE, MAKELPARAM(0, MaxTintPercent));
-        SendMessageW(m_tintSliders[channel], TBM_SETPOS, TRUE, m_backgroundTint[channel]);
     }
-    UpdateBackgroundTint();
+    ShowInspectorSelection();
     return true;
 }
 
-void Application::UpdateBackgroundTint()
+void Application::ShowInspectorSelection()
 {
-    for (size_t channel = 0; channel < ColorChannels.size(); ++channel)
+    SetWindowTextW(m_inspectorTitle, m_meshSelected ? L"Triangle position" : L"Background tint");
+    SetWindowTextW(m_inspectorReset, m_meshSelected ? L"Reset Position" : L"Reset Tint");
+    ShowWindow(m_inspectorSliders[2], m_meshSelected ? SW_HIDE : SW_SHOW);
+    ShowWindow(m_inspectorLabels[2], m_meshSelected ? SW_HIDE : SW_SHOW);
+
+    // Both properties reuse the controls, but retain separate values in project state.
+    const int minimum = m_meshSelected ? -MaxPositionPercent : 0;
+    const int maximum = m_meshSelected ? MaxPositionPercent : MaxTintPercent;
+    const size_t count = m_meshSelected ? m_meshPosition.size() : m_backgroundTint.size();
+    for (size_t index = 0; index < count; ++index)
     {
-        const auto percent = SendMessageW(m_tintSliders[channel], TBM_GETPOS, 0, 0);
-        m_backgroundTint[channel] = static_cast<int>(percent);
-        const auto label = std::format(L"{}  {}%", ColorChannels[channel], percent);
-        SetWindowTextW(m_tintLabels[channel], label.c_str());
+        const int value = m_meshSelected ? m_meshPosition[index] : m_backgroundTint[index];
+        SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMIN, FALSE, minimum);
+        SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMAX, FALSE, maximum);
+        SendMessageW(m_inspectorSliders[index], TBM_SETPOS, TRUE, value);
+    }
+    ReadInspectorValues();
+}
+
+void Application::ReadInspectorValues()
+{
+    const size_t count = m_meshSelected ? m_meshPosition.size() : m_backgroundTint.size();
+    for (size_t index = 0; index < count; ++index)
+    {
+        const int value = static_cast<int>(SendMessageW(m_inspectorSliders[index], TBM_GETPOS, 0, 0));
+        if (m_meshSelected)
+            m_meshPosition[index] = value;
+        else
+            m_backgroundTint[index] = value;
+        const auto label = std::format(L"{}  {}%", m_meshSelected ? PositionAxes[index] : ColorChannels[index], value);
+        SetWindowTextW(m_inspectorLabels[index], label.c_str());
     }
 }
 
@@ -595,7 +621,7 @@ float Application::ElapsedSeconds() const
 bool Application::Render(const ClearColor& color)
 {
     RefreshConsole();
-    return m_renderer->Render(ApplyBackgroundTint(color, m_backgroundTint));
+    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_meshPosition));
 }
 
 bool Application::TestPreviewControls()
@@ -622,12 +648,12 @@ bool Application::TestPreviewControls()
         return false;
 
     constexpr ClearColor testColor{0.25f, 0.5f, 0.75f, 1.0f};
-    send(ResetTint);
-    SendMessageW(m_tintSliders[0], TBM_SETPOS, TRUE, 50);
-    SendMessageW(m_window, WM_HSCROLL, TB_THUMBPOSITION, reinterpret_cast<LPARAM>(m_tintSliders[0]));
+    send(ResetInspector);
+    SendMessageW(m_inspectorSliders[0], TBM_SETPOS, TRUE, 50);
+    SendMessageW(m_window, WM_HSCROLL, TB_THUMBPOSITION, reinterpret_cast<LPARAM>(m_inspectorSliders[0]));
     if (ApplyBackgroundTint(testColor, m_backgroundTint) != ClearColor{0.125f, 0.5f, 0.75f, 1.0f})
         return false;
-    send(ResetTint);
+    send(ResetInspector);
     if (ApplyBackgroundTint(testColor, m_backgroundTint) != testColor)
         return false;
 
@@ -689,10 +715,12 @@ void Application::HandleCommand(UINT command)
         if (!m_projectPath.empty())
             SaveCurrentProject();
         return;
-    case ResetTint:
-        for (const HWND slider : m_tintSliders)
-            SendMessageW(slider, TBM_SETPOS, TRUE, DefaultTintPercent);
-        UpdateBackgroundTint();
+    case ResetInspector:
+        if (m_meshSelected)
+            m_meshPosition.fill(0);
+        else
+            m_backgroundTint.fill(DefaultTintPercent);
+        ShowInspectorSelection();
         return;
     default:
         return;
@@ -736,11 +764,19 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                     if (HIWORD(wParam) == LBN_DBLCLK)
                         app->OpenSelectedAssetFolder();
                 }
+                else if (LOWORD(wParam) == SceneList)
+                {
+                    if (HIWORD(wParam) == LBN_SELCHANGE)
+                    {
+                        app->m_meshSelected = SendMessageW(app->m_sceneList, LB_GETCURSEL, 0, 0) == 1;
+                        app->ShowInspectorSelection();
+                    }
+                }
                 else
                     app->HandleCommand(LOWORD(wParam));
             }
             else if (lParam != 0)
-                app->UpdateBackgroundTint();
+                app->ReadInspectorValues();
         }
         return 0;
     }
