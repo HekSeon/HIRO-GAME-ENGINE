@@ -22,6 +22,7 @@ public:
     float ElapsedSeconds() const;
     bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {});
     bool IsPlaying() const;
+    float PlayerSpeedMultiplier() const { return m_playerSpeedPercent / 100.0f; }
     void RestartPreview();
     void ShowGoalResult(bool reached);
     std::array<float, 2> ResolveMovement(const std::array<float, 2>& current,
@@ -127,6 +128,8 @@ private:
     int m_goalMesh = -1;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
+    int m_playerSpeedPercent = 100;
+    HMENU m_speedMenu = nullptr;
     HMENU m_fileMenu = nullptr;
     HMENU m_editMenu = nullptr;
     HMENU m_graphicsMenu = nullptr;

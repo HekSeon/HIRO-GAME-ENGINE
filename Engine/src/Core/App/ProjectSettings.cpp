@@ -81,6 +81,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view quadKey = "quad=";
     constexpr std::string_view tintListKey = "mesh_tints=";
     constexpr std::string_view nameKey = "mesh_name=";
+    constexpr std::string_view speedKey = "player_speed=";
     constexpr std::string_view playerKey = "player_mesh=";
     constexpr std::string_view obstacleKey = "obstacle_mask=";
     constexpr std::string_view goalKey = "goal_mesh=";
@@ -91,6 +92,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     bool hasPlayer = false;
     bool hasObstacles = false;
     bool hasGoal = false;
+    bool hasSpeed = false;
     std::string tintList;
     std::array<std::wstring, MaxSceneMeshes> names;
     std::string line;
@@ -145,6 +147,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             if (result.ec != std::errc{} || result.ptr != end)
                 return false;
             hasObstacles = true;
+        }
+        else if (!hasSpeed && field.starts_with(speedKey))
+        {
+            std::array<int, 1> speed{};
+            if (!ParseComponents(field.substr(speedKey.size()), speed, 50, 150) || speed[0] % 50 != 0)
+                return false;
+            loaded.playerSpeedPercent = speed[0];
+            hasSpeed = true;
         }
         else if (field.starts_with(nameKey))
         {
@@ -254,7 +264,7 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     for (const auto& mesh : settings.extraMeshes)
         file << ',' << mesh.tint;
     file << "\nplayer_mesh=" << settings.playerMesh << "\nobstacle_mask=" << settings.obstacleMask
-         << "\ngoal_mesh=" << settings.goalMesh << '\n';
+         << "\ngoal_mesh=" << settings.goalMesh << "\nplayer_speed=" << settings.playerSpeedPercent << '\n';
     // The first comma separates the mesh index from the UTF-8 name.
     const auto writeName = [&](size_t index, const std::wstring& name)
     {

@@ -45,7 +45,8 @@ enum Command : UINT
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
-    RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh
+    RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
+    SpeedHalf, SpeedNormal, SpeedFast
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -132,6 +133,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
+    m_playerSpeedPercent = settings.playerSpeedPercent;
     m_backgroundTint = settings.backgroundTint;
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle,
         settings.meshTint, settings.meshName};
@@ -169,9 +171,10 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     const HMENU edit = CreatePopupMenu();
     const HMENU settingsMenu = CreatePopupMenu();
     const HMENU graphics = CreatePopupMenu();
-    if (!menu || !file || !edit || !settingsMenu || !graphics)
+    const HMENU speed = CreatePopupMenu();
+    if (!menu || !file || !edit || !settingsMenu || !graphics || !speed)
     {
-        for (const HMENU handle : {menu, file, edit, settingsMenu, graphics})
+        for (const HMENU handle : {menu, file, edit, settingsMenu, graphics, speed})
             if (handle)
                 DestroyMenu(handle);
         LogError("Could not create the editor menus.");
@@ -193,6 +196,10 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(graphics, MF_STRING, SelectVulkan, L"Vulkan");
 #endif
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
+    AppendMenuW(speed, MF_STRING, SpeedHalf, L"50%");
+    AppendMenuW(speed, MF_STRING, SpeedNormal, L"100%");
+    AppendMenuW(speed, MF_STRING, SpeedFast, L"150%");
+    AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(speed), L"Player Speed");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
@@ -212,6 +219,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
     m_graphicsMenu = graphics;
+    m_speedMenu = speed;
     m_fileMenu = file;
     m_editMenu = edit;
     ACCEL shortcuts[]{
@@ -317,6 +325,7 @@ void Application::LayoutEditor()
 
 void Application::UpdateProjectControls()
 {
+    CheckMenuRadioItem(m_speedMenu, SpeedHalf, SpeedFast, SpeedHalf + m_playerSpeedPercent / 50 - 1, MF_BYCOMMAND);
     const bool hasProject = !m_projectPath.empty();
     UpdateProjectTitle();
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
@@ -333,7 +342,7 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
         m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
         m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh ||
-        m_savedSettings.meshName != m_primaryMesh.name;
+        m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent;
 }
 
 void Application::UpdateProjectTitle()
@@ -349,7 +358,8 @@ void Application::UpdateProjectTitle()
 bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
-        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh, m_primaryMesh.name};
+        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
+        m_primaryMesh.name, m_playerSpeedPercent};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -463,6 +473,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.extraMeshes = m_extraMeshes;
             settings.meshTint = m_primaryMesh.tint;
             settings.meshName = m_primaryMesh.name;
+            settings.playerSpeedPercent = m_playerSpeedPercent;
             settings.playerMesh = m_playerMesh;
             settings.obstacleMask = m_obstacles;
             settings.goalMesh = m_goalMesh;
@@ -484,6 +495,7 @@ void Application::ChooseProject(ProjectDialog action)
     const bool sameAssetRoot = path.parent_path() == m_projectPath.parent_path();
     m_projectPath = path;
     m_savedSettings = settings;
+    m_playerSpeedPercent = settings.playerSpeedPercent;
     if (saveAs)
     {
         if (!sameAssetRoot)
@@ -1351,6 +1363,13 @@ void Application::HandleCommand(UINT command)
         return;
     case RunProject:
         RunSavedProject();
+        return;
+    case SpeedHalf:
+    case SpeedNormal:
+    case SpeedFast:
+        m_playerSpeedPercent = 50 * static_cast<int>(command - SpeedHalf + 1);
+        UpdateProjectControls();
+        LogInfo(std::format("Player speed set to {}%.", m_playerSpeedPercent).c_str());
         return;
     case Save:
         if (!m_projectPath.empty())

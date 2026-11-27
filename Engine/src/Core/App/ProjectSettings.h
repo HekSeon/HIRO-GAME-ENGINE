@@ -42,6 +42,7 @@ struct ProjectSettings
     std::uint32_t obstacleMask = 0;
     int goalMesh = -1;
     std::wstring meshName;
+    int playerSpeedPercent = 100;
     bool operator==(const ProjectSettings&) const = default;
 };
 
