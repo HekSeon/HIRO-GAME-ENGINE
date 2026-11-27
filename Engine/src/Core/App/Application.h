@@ -128,6 +128,7 @@ private:
     HWND m_stop = nullptr;
     HWND m_previewStatus = nullptr;
     HWND m_buildStatus = nullptr;
+    bool m_showViewportGrid = true;
     BuildState m_buildState = BuildState::Idle;
     bool m_goalResultShown = false;
     HWND m_console = nullptr;

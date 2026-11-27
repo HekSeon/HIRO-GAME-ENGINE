@@ -68,7 +68,8 @@ enum Command : UINT
     SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
-    PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey
+    PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
+    ToggleViewportGrid
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -259,6 +260,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING, FocusScene, L"&Scene");
     AppendMenuW(window, MF_STRING, FocusAssets, L"&Assets");
     AppendMenuW(window, MF_STRING, FocusConsole, L"&Console");
+    AppendMenuW(window, MF_STRING | MF_CHECKED, ToggleViewportGrid, L"Viewport &Grid");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
     if (!SetMenu(m_window, menu))
     {
@@ -2057,7 +2059,32 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
-    ApplyCamera(frame, camera ? *camera : ProjectCamera());
+    const auto& activeCamera = camera ? *camera : ProjectCamera();
+    ApplyCamera(frame, activeCamera);
+    if (m_showViewportGrid && !IsPreviewActive())
+    {
+        // Add editor-only draw commands after world transforms so they never enter scene collision.
+        std::vector<MeshDraw> grid;
+        for (std::size_t axis = 0; axis < 2; ++axis)
+        {
+            constexpr float spacing = 0.25f;
+            const float center = activeCamera.Center(axis);
+            const float zoom = activeCamera.Zoom();
+            const int first = static_cast<int>(std::ceil((center - 1.0f / zoom) / spacing));
+            const int last = static_cast<int>(std::floor((center + 1.0f / zoom) / spacing));
+            for (int index = first; index <= last; ++index)
+            {
+                MeshDraw line;
+                line.shape = MeshShape::EditorLine;
+                line.meshPosition[axis] = (index * spacing - center) * zoom;
+                line.meshRotation = axis == 0 ? std::numbers::pi_v<float> / 2.0f : 0.0f;
+                for (std::size_t channel = 0; channel < line.tint.size(); ++channel)
+                    line.tint[channel] = std::lerp(frame.background[channel], 1.0f, index == 0 ? 0.20f : 0.09f);
+                grid.push_back(line);
+            }
+        }
+        frame.meshes.insert(frame.meshes.begin(), grid.begin(), grid.end());
+    }
     return m_renderer->Render(frame);
 }
 
@@ -2236,6 +2263,11 @@ void Application::HandleCommand(UINT command)
         return;
     case FocusConsole:
         SetFocus(m_console);
+        return;
+    case ToggleViewportGrid:
+        m_showViewportGrid = !m_showViewportGrid;
+        CheckMenuItem(GetMenu(m_window), ToggleViewportGrid, MF_BYCOMMAND |
+            (m_showViewportGrid ? MF_CHECKED : MF_UNCHECKED));
         return;
     case ClearConsole:
         ClearLogHistory();
