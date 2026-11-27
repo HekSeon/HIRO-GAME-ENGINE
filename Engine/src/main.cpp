@@ -9,6 +9,7 @@
 
 #include "BackgroundScript.h"
 #include "Core/App/Application.h"
+#include "Core/Windows/KeyboardInput.h"
 #include "Core/Log.h"
 #include "Renderer/Renderer.h"
 #ifdef HIRO_ENABLE_CSHARP
@@ -75,6 +76,8 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE)
+        Hiro::GameplayKeyboard.Clear();
     if (message == WM_DESTROY)
     {
         PostQuitMessage(0);
@@ -94,6 +97,8 @@ int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame, const Hiro
             if (message.message == WM_QUIT)
                 return static_cast<int>(message.wParam);
             if (editor && editor->TranslateShortcut(message))
+                continue;
+            if ((!editor || editor->IsPlaying()) && Hiro::GameplayKeyboard.Handle(message))
                 continue;
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -155,9 +160,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         previousElapsed = elapsed;
         if (focused && delta > 0.0f)
         {
-            const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
-            const float horizontal = static_cast<float>(down(VK_RIGHT)) - static_cast<float>(down(VK_LEFT));
-            const float vertical = static_cast<float>(down(VK_UP)) - static_cast<float>(down(VK_DOWN));
+            const auto [horizontal, vertical] = Hiro::GameplayKeyboard.Direction();
             offset = advanceMovement(offset, horizontal, vertical, delta);
         }
         return offset;
@@ -196,7 +199,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             [&]
             {
                 const float elapsed = editor.ElapsedSeconds();
-                return editor.Render(updateBackground(elapsed), updateMovement(elapsed, editor.HasGameplayFocus()));
+                return editor.Render(updateBackground(elapsed), updateMovement(elapsed, editor.IsPlaying()));
             }, &editor);
     }
 
@@ -259,7 +262,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
     {
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
-        return renderProject(elapsed.count(), updateMovement(elapsed.count(), GetActiveWindow() == window));
+        return renderProject(elapsed.count(), updateMovement(elapsed.count(), true));
     });
     renderer.reset();
     if (IsWindow(window))

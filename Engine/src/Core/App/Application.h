@@ -21,7 +21,7 @@ public:
     bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
     bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {});
-    bool HasGameplayFocus() const;
+    bool IsPlaying() const;
     bool TestPreviewControls();
 
 private:

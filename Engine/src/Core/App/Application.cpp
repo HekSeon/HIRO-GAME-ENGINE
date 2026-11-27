@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "Core/Log.h"
+#include "Core/Windows/KeyboardInput.h"
 #include "Renderer/BasicShaders.h"
 
 #include <commctrl.h>
@@ -989,9 +990,9 @@ float Application::ElapsedSeconds() const
     return std::chrono::duration<float>(elapsed).count();
 }
 
-bool Application::HasGameplayFocus() const
+bool Application::IsPlaying() const
 {
-    return m_playback == Playback::Playing && GetActiveWindow() == m_window;
+    return m_playback == Playback::Playing;
 }
 
 bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset)
@@ -1075,6 +1076,7 @@ void Application::HandleCommand(UINT command)
         }
         break;
     case Pause:
+        GameplayKeyboard.Clear();
         if (m_playback == Playback::Playing)
         {
             m_playedTime += Clock::now() - m_playStarted;
@@ -1082,6 +1084,7 @@ void Application::HandleCommand(UINT command)
         }
         break;
     case Stop:
+        GameplayKeyboard.Clear();
         m_playedTime = Clock::duration::zero();
         m_playback = Playback::Stopped;
         break;
@@ -1199,6 +1202,8 @@ void Application::UpdateTransport() const
 
 LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE)
+        GameplayKeyboard.Clear();
     if (message == WM_ERASEBKGND)
     {
         const auto dc = reinterpret_cast<HDC>(wParam);
