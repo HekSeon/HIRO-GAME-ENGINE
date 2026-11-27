@@ -1,78 +1,48 @@
 cmake_minimum_required(VERSION 3.20)
-
+set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
 project(DX11Engine LANGUAGES CXX)
 
-# ===============================
-# C++ ayarları
-# ===============================
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# ===============================
-# Kaynak dizinleri
-# ===============================
-set(ENGINE_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
 
-# ===============================
-# C++ kaynakları
-# ===============================
-file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
-    ${ENGINE_ROOT}/Engine/src/*.cpp
-    ${ENGINE_ROOT}/Engine/src/*.h
+option(HIRO_ENABLE_CSHARP "Build and load the C# gameplay assembly" ON)
+
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "Engine/src/*.cpp" "Game/Native/*.cpp")
+file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS
+    "Engine/src/*.h" "Engine/src/*.hpp" "Game/Native/*.h" "Game/Native/*.hpp")
+file(GLOB_RECURSE SHADERS CONFIGURE_DEPENDS "Engine/shaders/*.hlsl")
+
+# Show HLSL in the IDE without asking MSBuild to compile it.
+set_source_files_properties(${SHADERS} PROPERTIES HEADER_FILE_ONLY TRUE)
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${SOURCES} ${HEADERS} ${SHADERS})
+list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Engine/src/Scripting/ManagedGame.cpp")
+
+add_executable(${PROJECT_NAME} WIN32 ${SOURCES} ${HEADERS} ${SHADERS})
+target_include_directories(${PROJECT_NAME} PRIVATE Engine/src Game/Native)
+target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>)
+
+# Both Direct3D backends use DXGI for their swap chains.
+target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler shell32)
+
+set_target_properties(${PROJECT_NAME} PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-# ===============================
-# Shader dosyaları (derlenmez)
-# ===============================
-file(GLOB_RECURSE ENGINE_SHADERS CONFIGURE_DEPENDS
-    ${ENGINE_ROOT}/Engine/shaders/*.hlsl
-)
+include(CTest)
+if(HIRO_ENABLE_CSHARP)
+    if(NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+        message(FATAL_ERROR "C# hosting requires an x64 build. Use -DHIRO_ENABLE_CSHARP=OFF for other architectures.")
+    endif()
+    include(cmake/ManagedGame.cmake)
+endif()
 
-# Shader'ları derleme dışı bırak
-set_source_files_properties(${ENGINE_SHADERS}
-    PROPERTIES
-        HEADER_FILE_ONLY TRUE
-)
-
-# ===============================
-# Executable
-# ===============================
-add_executable(DX11Engine WIN32
-    ${ENGINE_SOURCES}
-    ${ENGINE_SHADERS}
-)
-
-# ===============================
-# Include dizinleri
-# ===============================
-target_include_directories(DX11Engine PRIVATE
-    ${ENGINE_ROOT}/Engine/src
-)
-
-# ===============================
-# Windows / DirectX kütüphaneleri
-# ===============================
-target_link_libraries(DX11Engine PRIVATE
-    d3d11
-    dxgi
-    d3dcompiler
-)
-
-# ===============================
-# Visual Studio klasör düzeni
-# ===============================
-source_group(
-    TREE   ${ENGINE_ROOT}
-    PREFIX ""
-    FILES
-        ${ENGINE_SOURCES}
-        ${ENGINE_SHADERS}
-)
-
-# ===============================
-# Output dizinleri
-# ===============================
-set_target_properties(DX11Engine PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${ENGINE_ROOT}/bin
-)
+if(BUILD_TESTING)
+    add_test(NAME GameplaySmoke COMMAND DX11Engine --script-smoke-test
+        --project "${CMAKE_CURRENT_SOURCE_DIR}/Game/Sample.hiro")
+endif()

@@ -31,10 +31,7 @@ bool SwapChain::Initialize(HWND hwnd, ID3D11Device* device)
 	
 }
 
-void SwapChain::Present()
+bool SwapChain::Present()
 {
-	if (m_swapChain)
-	{
-		m_swapChain->Present(1, 0);
-	}
+    return SUCCEEDED(m_swapChain->Present(1, 0));
 }
