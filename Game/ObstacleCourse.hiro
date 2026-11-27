@@ -10,3 +10,6 @@ mesh_tints=16777215,5013247,12713832
 player_mesh=0
 obstacle_mask=2
 goal_mesh=2
+mesh_name=0,Player
+mesh_name=1,Wall
+mesh_name=2,Goal
