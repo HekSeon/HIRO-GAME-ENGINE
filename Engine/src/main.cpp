@@ -242,9 +242,8 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     const bool useDirect3D12 = options.project.graphicsApi == GraphicsApi::Direct3D12;
     const wchar_t* title = useDirect3D12 ? L"HIRO Engine | DirectX 12" : L"HIRO Engine | DirectX 11";
-    // Both backends use a fixed back buffer until they can recreate it on resize.
     const HWND window = CreateWindowExW(0, WindowClass, title,
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance, nullptr);
     if (!window)
     {
@@ -272,6 +271,14 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     };
     const auto renderProject = [&](float elapsedSeconds, const std::array<float, 2>& movement)
     {
+        RECT client{};
+        if (!GetClientRect(window, &client))
+            return false;
+        if (client.right == 0 || client.bottom == 0)
+            return true;
+        if (!renderer->Resize(client.right, client.bottom))
+            return false;
+
         auto frame = Hiro::BuildSceneFrame(
             updateBackground(elapsedSeconds), options.project.backgroundTint,
             primary, options.project.extraMeshes);

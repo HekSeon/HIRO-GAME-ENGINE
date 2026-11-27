@@ -18,11 +18,13 @@ public:
     D3D12Renderer& operator=(const D3D12Renderer&) = delete;
 
     bool Initialize(HWND window) override;
+    bool Resize(UINT width, UINT height) override;
     bool Render(const SceneFrame& frame) override;
 
 private:
     static constexpr UINT BufferCount = 2;
     bool WaitForGpu();
+    bool CreateBackBufferViews();
     bool CreatePreviewPipeline();
 
     Microsoft::WRL::ComPtr<ID3D12Device> m_device;

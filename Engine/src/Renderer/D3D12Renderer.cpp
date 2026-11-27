@@ -50,19 +50,7 @@ bool D3D12Renderer::Initialize(HWND window)
         return false;
 
     m_descriptorSize = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-    auto target = m_targets->GetCPUDescriptorHandleForHeapStart();
-    for (UINT index = 0; index < BufferCount; ++index)
-    {
-        if (!CheckHResult("DX12 swap chain GetBuffer",
-                m_swapChain->GetBuffer(index, IID_PPV_ARGS(&m_buffers[index]))))
-            return false;
-        m_device->CreateRenderTargetView(m_buffers[index].Get(), nullptr, target);
-        target.ptr += m_descriptorSize;
-    }
-    const auto size = m_buffers[0]->GetDesc();
-    m_viewport = {0, 0, static_cast<float>(size.Width), static_cast<float>(size.Height), 0, 1};
-    m_scissor = {0, 0, static_cast<LONG>(size.Width), static_cast<LONG>(size.Height)};
-    if (!CreatePreviewPipeline())
+    if (!CreateBackBufferViews() || !CreatePreviewPipeline())
         return false;
 
     if (!CheckHResult("ID3D12Device::CreateCommandAllocator",
@@ -82,6 +70,35 @@ bool D3D12Renderer::Initialize(HWND window)
         return false;
     }
     return true;
+}
+
+bool D3D12Renderer::CreateBackBufferViews()
+{
+    auto target = m_targets->GetCPUDescriptorHandleForHeapStart();
+    for (UINT index = 0; index < BufferCount; ++index)
+    {
+        if (!CheckHResult("DX12 swap chain GetBuffer",
+                m_swapChain->GetBuffer(index, IID_PPV_ARGS(&m_buffers[index]))))
+            return false;
+        m_device->CreateRenderTargetView(m_buffers[index].Get(), nullptr, target);
+        target.ptr += m_descriptorSize;
+    }
+    const auto size = m_buffers[0]->GetDesc();
+    m_viewport = {0, 0, static_cast<float>(size.Width), static_cast<float>(size.Height), 0, 1};
+    m_scissor = {0, 0, static_cast<LONG>(size.Width), static_cast<LONG>(size.Height)};
+    return true;
+}
+
+bool D3D12Renderer::Resize(UINT width, UINT height)
+{
+    if (width == 0 || height == 0 || (m_viewport.Width == width && m_viewport.Height == height))
+        return true;
+
+    // Render waits for the GPU before returning, so the old buffers are no longer in use.
+    for (auto& buffer : m_buffers)
+        buffer.Reset();
+    return CheckHResult("DX12 swap chain ResizeBuffers",
+        m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)) && CreateBackBufferViews();
 }
 
 bool D3D12Renderer::CreatePreviewPipeline()

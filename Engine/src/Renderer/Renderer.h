@@ -30,6 +30,7 @@ class RenderBackend
 public:
     virtual ~RenderBackend() = default;
     virtual bool Initialize(HWND window) = 0;
+    virtual bool Resize(UINT width, UINT height) = 0;
     virtual bool Render(const SceneFrame& frame) = 0;
 };
 

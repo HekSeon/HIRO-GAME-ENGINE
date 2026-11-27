@@ -14,9 +14,11 @@ class D3D11Renderer final : public RenderBackend
 {
 public:
     bool Initialize(HWND window) override;
+    bool Resize(UINT width, UINT height) override;
     bool Render(const SceneFrame& frame) override;
 
 private:
+    bool CreateBackBufferView();
     D3D11Device m_device;
     SwapChain m_swapChain;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_backBufferView;
@@ -28,11 +30,8 @@ private:
     D3D11_VIEWPORT m_viewport{};
 };
 
-bool D3D11Renderer::Initialize(HWND window)
+bool D3D11Renderer::CreateBackBufferView()
 {
-    if (!m_device.Initialize() || !m_swapChain.Initialize(window, m_device.GetDevice()))
-        return false;
-
     Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
     if (!CheckHResult("DX11 swap chain GetBuffer",
             m_swapChain.Get()->GetBuffer(0, IID_PPV_ARGS(&backBuffer))))
@@ -42,11 +41,30 @@ bool D3D11Renderer::Initialize(HWND window)
     backBuffer->GetDesc(&size);
     m_viewport = {0, 0, static_cast<float>(size.Width), static_cast<float>(size.Height), 0, 1};
 
+    return CheckHResult("ID3D11Device::CreateRenderTargetView",
+        m_device.GetDevice()->CreateRenderTargetView(backBuffer.Get(), nullptr, &m_backBufferView));
+}
+
+bool D3D11Renderer::Resize(UINT width, UINT height)
+{
+    if (width == 0 || height == 0 || (m_viewport.Width == width && m_viewport.Height == height))
+        return true;
+
+    // DXGI requires the view to be unbound and released before resizing the buffers.
+    m_device.GetDeviceContext()->OMSetRenderTargets(0, nullptr, nullptr);
+    m_backBufferView.Reset();
+    return CheckHResult("DX11 swap chain ResizeBuffers",
+        m_swapChain.Get()->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)) && CreateBackBufferView();
+}
+
+bool D3D11Renderer::Initialize(HWND window)
+{
+    if (!m_device.Initialize() || !m_swapChain.Initialize(window, m_device.GetDevice()) || !CreateBackBufferView())
+        return false;
+
     auto* device = m_device.GetDevice();
     Microsoft::WRL::ComPtr<ID3DBlob> vertex, pixel;
-    if (!CheckHResult("ID3D11Device::CreateRenderTargetView",
-            device->CreateRenderTargetView(backBuffer.Get(), nullptr, &m_backBufferView)) ||
-        !CompileBasicShaders(vertex, pixel))
+    if (!CompileBasicShaders(vertex, pixel))
         return false;
 
     constexpr D3D11_INPUT_ELEMENT_DESC elements[]{
