@@ -27,6 +27,10 @@ From the installation folder:
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.
 
+## Play the sample platformer
+
+Open `SamplePlatformer/Sample.hiro` from the editor or pass it to `HIROEngine.exe --project`. Use **Left** and **Right** to move, **Up** to jump and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
+
 Hold **Shift** while dragging a mesh in the stopped editor viewport to move it along one axis.
 
 To set the 2D camera, add `camera=x,y,zoom` to a `.hiro` project. The center coordinates range from −100 to 100 in scene units, and zoom ranges from 50% to 200%. For example, `camera=25,0,150` centers the view to the right at 150% zoom. Existing projects default to `camera=0,0,100`.

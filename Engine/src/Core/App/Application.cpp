@@ -381,7 +381,7 @@ bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
         m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
-        m_primaryMesh.name, m_playerSpeedPercent, m_camera};
+        m_primaryMesh.name, m_playerSpeedPercent, m_camera, IsPlatformer()};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -512,6 +512,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.obstacleMask = m_obstacles;
             settings.goalMesh = m_goalMesh;
             settings.camera = m_camera;
+            settings.platformer = IsPlatformer();
         }
         if (!SaveProject(path, settings, false))
         {

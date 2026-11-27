@@ -167,15 +167,20 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     };
     std::array<float, 2> offset{};
     float previousElapsed = 0.0f;
+    float verticalSpeed = 0.0f;
+    bool jumpHeld = false;
     bool reachedGoal = false;
     const auto resetMovement = [&]
     {
         offset = {};
         reachedGoal = false;
         previousElapsed = 0.0f;
+        verticalSpeed = 0.0f;
+        jumpHeld = false;
         Hiro::GameplayKeyboard.Clear();
     };
-    const auto updateMovement = [&](float elapsed, bool focused, float speed, const auto& resolve, const auto& atGoal)
+    const auto updateMovement = [&](float elapsed, bool focused, float speed, bool platformer,
+        const auto& resolve, const auto& atGoal)
     {
         if (elapsed == 0.0f || elapsed < previousElapsed)
         {
@@ -186,7 +191,23 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         if (focused && delta > 0.0f && !reachedGoal)
         {
             const auto [horizontal, vertical] = Hiro::GameplayKeyboard.Direction();
-            offset = resolve(offset, advanceMovement(offset, horizontal, vertical, delta * speed));
+            if (platformer)
+            {
+                // Probe just below the player; only a pressed edge can launch a grounded jump.
+                const bool jump = vertical > 0.0f;
+                const std::array footProbe{offset[0], offset[1] - 0.001f};
+                if (jump && !jumpHeld && resolve(offset, footProbe)[1] > footProbe[1])
+                    verticalSpeed = 1.65f;
+                jumpHeld = jump;
+                verticalSpeed -= 3.8f * delta;
+                const std::array desired{Hiro::Game::MoveHorizontal(offset[0], horizontal, delta * speed),
+                    offset[1] + verticalSpeed * delta};
+                offset = resolve(offset, desired);
+                if (offset[1] != desired[1])
+                    verticalSpeed = 0.0f;
+            }
+            else
+                offset = resolve(offset, advanceMovement(offset, horizontal, vertical, delta * speed));
             if (atGoal(offset))
             {
                 reachedGoal = true;
@@ -238,6 +259,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
                 }
                 const float elapsed = editor.ElapsedSeconds();
                 const auto movement = updateMovement(elapsed, editor.IsPlaying(), editor.PlayerSpeedMultiplier(),
+                    editor.IsPlatformer(),
                     [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); },
                     [&](const auto& position) { return editor.HasReachedGoal(position); });
                 editor.ShowGoalResult(reachedGoal);
@@ -333,6 +355,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         }
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
         const auto movement = updateMovement(elapsed.count(), true, options.project.playerSpeedPercent / 100.0f,
+            options.project.platformer,
             resolve, [&](const auto& position)
         {
             return Hiro::ReachedSceneGoal(collisionScene, options.project.playerMesh, options.project.goalMesh, position);

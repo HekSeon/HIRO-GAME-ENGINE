@@ -45,6 +45,7 @@ struct ProjectSettings
     std::wstring meshName;
     int playerSpeedPercent = 100;
     Camera2D camera;
+    bool platformer = false;
     bool operator==(const ProjectSettings&) const = default;
 };
 

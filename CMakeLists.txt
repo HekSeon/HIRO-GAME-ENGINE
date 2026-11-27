@@ -80,5 +80,5 @@ endif()
 
 if(BUILD_TESTING)
     add_test(NAME GameplaySmoke COMMAND ${PROJECT_NAME} --script-smoke-test
-        --project "${CMAKE_CURRENT_SOURCE_DIR}/Game/Sample.hiro")
+        --project "${CMAKE_CURRENT_SOURCE_DIR}/SamplePlatformer/Sample.hiro")
 endif()

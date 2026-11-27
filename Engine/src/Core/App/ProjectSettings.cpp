@@ -116,6 +116,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
                 return false;
             loaded.camera = {{camera[0], camera[1]}, camera[2]};
         }
+        else if (field == "movement=platformer")
+            loaded.platformer = true;
         else if (!hasScale && field.starts_with(scaleKey))
         {
             std::array<int, 1> scale{};
@@ -276,6 +278,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << "\ngoal_mesh=" << settings.goalMesh << "\nplayer_speed=" << settings.playerSpeedPercent << '\n';
     file << "camera=" << settings.camera.position[0] << ',' << settings.camera.position[1]
          << ',' << settings.camera.zoomPercent << '\n';
+    if (settings.platformer)
+        file << "movement=platformer\n";
     // The first comma separates the mesh index from the UTF-8 name.
     const auto writeName = [&](size_t index, const std::wstring& name)
     {

@@ -23,6 +23,7 @@ public:
     bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {},
         const Camera2D* camera = nullptr);
     const Camera2D& ProjectCamera() const { return m_camera; }
+    bool IsPlatformer() const { return m_savedSettings.platformer; }
     bool IsPreviewActive() const;
     bool IsPlaying() const;
     float PlayerSpeedMultiplier() const { return m_playerSpeedPercent / 100.0f; }
