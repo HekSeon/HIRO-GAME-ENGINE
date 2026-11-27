@@ -15,8 +15,35 @@ constexpr int SceneWidth = 160;
 constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
+constexpr int ConsoleHeight = 112;
+constexpr UINT ConsoleId = 200;
+constexpr int ConsoleRowHeight = 17;
+constexpr COLORREF ConsoleBackground = RGB(23, 25, 29);
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
 enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save };
+
+void DrawConsoleLine(const DRAWITEMSTRUCT& item)
+{
+    SetDCBrushColor(item.hDC, ConsoleBackground);
+    FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    if (item.itemID == static_cast<UINT>(-1))
+        return;
+
+    const auto length = SendMessageW(item.hwndItem, LB_GETTEXTLEN, item.itemID, 0);
+    if (length <= 0)
+        return;
+    std::wstring text(static_cast<size_t>(length) + 1, L'\0');
+    SendMessageW(item.hwndItem, LB_GETTEXT, item.itemID, reinterpret_cast<LPARAM>(text.data()));
+
+    SetBkMode(item.hDC, TRANSPARENT);
+    SetTextColor(item.hDC, item.itemData ? RGB(255, 104, 104) : RGB(221, 223, 226));
+    const auto previousFont = SelectObject(item.hDC, GetStockObject(ANSI_FIXED_FONT));
+    RECT bounds = item.rcItem;
+    bounds.left += 8;
+    DrawTextW(item.hDC, text.data(), static_cast<int>(length), &bounds,
+        DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(item.hDC, previousFont);
+}
 }
 
 Application::~Application()
@@ -45,7 +72,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     }
 
     constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-    RECT bounds{0, 0, EditorWidth, ViewportHeight + ToolbarHeight};
+    RECT bounds{0, 0, EditorWidth, ViewportHeight + ToolbarHeight + ConsoleHeight};
     AdjustWindowRect(&bounds, style, TRUE);
     const std::wstring title = std::wstring(L"Hiro | ") +
         (projectPath.empty() ? L"Untitled" : projectPath.filename().wstring());
@@ -110,7 +137,64 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     }
 
     UpdateTransport();
-    return CreateScenePanels() && SelectGraphicsApi(settings.graphicsApi);
+    if (!CreateScenePanels() || !CreateConsolePanel() || !SelectGraphicsApi(settings.graphicsApi))
+        return false;
+
+    if (!m_projectPath.empty())
+        LogInfo("Project loaded.");
+    RefreshConsole();
+    return true;
+}
+
+bool Application::CreateConsolePanel()
+{
+    constexpr int top = ToolbarHeight + ViewportHeight;
+    constexpr int inset = 10;
+    const HWND label = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
+        inset, top + 4, EditorWidth - 2 * inset, 21, m_window, nullptr, m_instance, nullptr);
+    m_console = CreateWindowExW(0, L"LISTBOX", nullptr,
+        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED |
+        LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
+        inset, top + 25, EditorWidth - 2 * inset, ConsoleHeight - 32, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
+    if (!label || !m_console)
+    {
+        LogError("Could not create the editor console.");
+        return false;
+    }
+    SendMessageW(m_console, LB_SETITEMHEIGHT, 0, ConsoleRowHeight);
+    return true;
+}
+
+void Application::RefreshConsole()
+{
+    const auto history = ReadLogHistory(m_logRevision);
+    if (!history)
+        return;
+
+    // Replace the visible snapshot as one update to avoid repainting once per entry.
+    SendMessageW(m_console, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(m_console, LB_RESETCONTENT, 0, 0);
+    for (const auto& entry : *history)
+    {
+        const std::string line = (entry.error ? "[ERROR] " : "[INFO] ") + entry.message;
+        const int size = MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, nullptr, 0);
+        if (size <= 0)
+            continue;
+        std::wstring text(static_cast<size_t>(size), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, text.data(), size);
+        const auto index = SendMessageW(m_console, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+        if (index >= 0)
+            SendMessageW(m_console, LB_SETITEMDATA, index, entry.error);
+    }
+    const auto count = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
+    RECT bounds{};
+    GetClientRect(m_console, &bounds);
+    const auto visibleRows = (bounds.bottom - bounds.top) / ConsoleRowHeight;
+    if (count > visibleRows)
+        SendMessageW(m_console, LB_SETTOPINDEX, count - visibleRows, 0);
+    SendMessageW(m_console, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(m_console, nullptr, TRUE);
 }
 
 bool Application::CreateScenePanels()
@@ -229,13 +313,20 @@ float Application::ElapsedSeconds() const
     return std::chrono::duration<float>(elapsed).count();
 }
 
-bool Application::Render(const ClearColor& color) const
+bool Application::Render(const ClearColor& color)
 {
+    RefreshConsole();
     return m_renderer->Render(ApplyBackgroundTint(color, m_backgroundTint));
 }
 
 bool Application::TestPreviewControls()
 {
+    LogError("Editor console smoke test.");
+    RefreshConsole();
+    const auto count = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
+    if (count < 2 || SendMessageW(m_console, LB_GETITEMDATA, count - 1, 0) != 1)
+        return false;
+
     const auto send = [&](Command command) { SendMessageW(m_window, WM_COMMAND, command, 0); };
     send(Play);
     if (m_playback != Playback::Playing || IsWindowEnabled(m_play))
@@ -326,6 +417,16 @@ void Application::UpdateTransport() const
 
 LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == WM_DRAWITEM && wParam == ConsoleId)
+    {
+        DrawConsoleLine(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+        return TRUE;
+    }
+    if (message == WM_CTLCOLORLISTBOX && GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == ConsoleId)
+    {
+        SetDCBrushColor(reinterpret_cast<HDC>(wParam), ConsoleBackground);
+        return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+    }
     if (message == WM_NCCREATE)
     {
         const auto creation = reinterpret_cast<const CREATESTRUCTW*>(lParam);

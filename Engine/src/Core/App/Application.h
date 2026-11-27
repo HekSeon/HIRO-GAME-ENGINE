@@ -3,6 +3,7 @@
 #include "ProjectSettings.h"
 
 #include <chrono>
+#include <cstdint>
 
 namespace Hiro
 {
@@ -16,7 +17,7 @@ public:
     void Show(int showCommand) const;
     bool IsMinimized() const;
     float ElapsedSeconds() const;
-    bool Render(const ClearColor& color) const;
+    bool Render(const ClearColor& color);
     bool TestPreviewControls();
 
 private:
@@ -24,6 +25,8 @@ private:
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
     bool CreateScenePanels();
+    bool CreateConsolePanel();
+    void RefreshConsole();
     void UpdateBackgroundTint();
     bool SelectGraphicsApi(GraphicsApi api);
     void HandleCommand(UINT command);
@@ -34,6 +37,8 @@ private:
     HWND m_play = nullptr;
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
+    HWND m_console = nullptr;
+    std::uint64_t m_logRevision = 0;
     std::array<HWND, 3> m_tintSliders{};
     std::array<HWND, 3> m_tintLabels{};
     std::array<int, 3> m_backgroundTint{};

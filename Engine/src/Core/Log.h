@@ -4,8 +4,12 @@
 #include <io.h>
 
 #include <cstdio>
+#include <cstdint>
+#include <deque>
 #include <format>
 #include <mutex>
+#include <optional>
+#include <string>
 
 namespace Hiro
 {
@@ -30,14 +34,44 @@ inline void InitializeConsole()
         freopen_s(&stream, "CONOUT$", "w+", stderr);
 }
 
+struct LogEntry
+{
+    bool error;
+    std::string message;
+};
+
 namespace Detail
 {
 inline std::mutex LogMutex;
+inline std::deque<LogEntry> LogHistory;
+inline std::uint64_t LogRevision = 0;
+
+// The caller holds LogMutex so terminal output and editor history have the same order.
+inline void RecordLog(bool error, const char* message)
+{
+    constexpr size_t maxEntries = 128;
+    LogHistory.push_back({error, message});
+    if (LogHistory.size() > maxEntries)
+        LogHistory.pop_front();
+    ++LogRevision;
+}
+}
+
+inline std::optional<std::deque<LogEntry>> ReadLogHistory(std::uint64_t& revision)
+{
+    const std::lock_guard lock(Detail::LogMutex);
+    if (revision == Detail::LogRevision)
+        return std::nullopt;
+
+    auto history = Detail::LogHistory;
+    revision = Detail::LogRevision;
+    return history;
 }
 
 inline void LogInfo(const char* message)
 {
     const std::lock_guard lock(Detail::LogMutex);
+    Detail::RecordLog(false, message);
     std::fprintf(stdout, "[INFO] %s\n", message);
     std::fflush(stdout);
 }
@@ -45,6 +79,7 @@ inline void LogInfo(const char* message)
 inline void LogError(const char* message)
 {
     const std::lock_guard lock(Detail::LogMutex);
+    Detail::RecordLog(true, message);
     const int descriptor = _fileno(stderr);
     const HANDLE console = descriptor >= 0
         ? reinterpret_cast<HANDLE>(_get_osfhandle(descriptor))
