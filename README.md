@@ -6,6 +6,8 @@ Use the editor's **Window** menu to focus the Scene, Assets or Console panel.
 Drag the vertical divider lines to resize the Scene, Inspector, Assets and Console panels.
 Drag the horizontal divider above Assets and Console to set the height of the bottom row.
 
+The Assets browser shows folders on the left and file cards on the right. Double-click a folder to browse it, or use the search box to filter the cards in the current folder. Right-click inside the Assets browser to create an empty text file or a C# or C++ script in that folder.
+
 ## Build and install
 
 From an x64 Visual Studio developer shell with the Windows SDK and the x64 .NET 10 SDK installed:

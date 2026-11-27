@@ -45,10 +45,14 @@ private:
     bool CreateAssetsPanel();
     void RefreshAssets();
     std::filesystem::path AssetDirectory() const;
+    bool CheckAssetDirectory(bool createRoot = false) const;
     void OpenSelectedAssetFolder();
-    void ShowNewScriptMenu();
+    void OpenAssetFolder(const std::filesystem::path& fragment);
+    void ShowAssetMenu(POINT point);
     void ImportAsset();
-    void CreateScript(bool managed);
+    enum class AssetKind { Text, CSharp, Cpp };
+    void CreateAssetFile(AssetKind kind);
+    void SelectAsset(const std::wstring& name);
     bool CreateConsolePanel();
     enum class ProjectDialog { Open, New, SaveAs };
     void ChooseProject(ProjectDialog action);
@@ -116,6 +120,9 @@ private:
     int m_bottomPanelHeight{};
     int m_dividerGrabOffset = 0;
     HWND m_assets = nullptr;
+    HWND m_assetFolders = nullptr;
+    HWND m_assetSearch = nullptr;
+    HANDLE m_assetIcons = nullptr;
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;
     HWND m_sceneList = nullptr;
@@ -137,6 +144,8 @@ private:
     POINT m_dragStart{};
     std::array<int, 2> m_dragPosition{};
     std::filesystem::path m_assetFolder;
+    std::vector<std::filesystem::path> m_visibleAssets;
+    std::vector<std::filesystem::path> m_visibleFolders;
     std::uint64_t m_logRevision = 0;
     bool m_consoleErrorsOnly = false;
     std::array<HWND, 4> m_inspectorSliders{};

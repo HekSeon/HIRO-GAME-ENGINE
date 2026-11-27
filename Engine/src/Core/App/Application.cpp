@@ -7,8 +7,10 @@
 
 #include <commctrl.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <windowsx.h>
 #include <cmath>
+#include <cwctype>
 #include <numbers>
 #include <algorithm>
 #include <string>
@@ -56,7 +58,8 @@ enum Command : UINT
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
     SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
-    Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript
+    Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
+    AssetFolders, AssetSearch, NewAssetFile
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -136,6 +139,8 @@ Application::~Application()
     m_renderer.reset();
     if (m_window)
         DestroyWindow(m_window);
+    if (m_assetIcons)
+        ImageList_Destroy(static_cast<HIMAGELIST>(m_assetIcons));
 }
 
 bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
@@ -361,13 +366,13 @@ void Application::LayoutEditor()
         if (y >= ToolbarHeight + ViewportHeight)
         {
             y += bottomTop - ToolbarHeight - ViewportHeight;
-            if (child == m_assets || child == m_assetLocation)
+            if (child == m_assets || child == m_assetSearch)
                 width += assetsDelta;
-            else
+            else if (x >= AssetsWidth)
                 x += assetsDelta;
             if (child == m_console)
                 width += horizontal - assetsDelta;
-            if (child == m_assets || child == m_console)
+            if (child == m_assets || child == m_assetFolders || child == m_console)
                 height += bottomDelta;
         }
         else if (y >= ToolbarHeight)
@@ -734,29 +739,53 @@ void Application::ChooseProject(ProjectDialog action)
 
 bool Application::CreateAssetsPanel()
 {
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_LISTVIEW_CLASSES};
+    if (!InitCommonControlsEx(&controls))
+        return false;
     constexpr int top = ToolbarHeight + ViewportHeight;
+    const auto control = [&](const wchar_t* kind, const wchar_t* text, DWORD style,
+        int x, int y, int width, int height, UINT id)
+    {
+        return CreateWindowExW(0, kind, text, WS_CHILD | WS_VISIBLE | style,
+            x, top + y, width, height, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)),
+            m_instance, nullptr);
+    };
     m_assetLocation = CreateWindowExW(0, L"STATIC", L"Assets", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS,
-        10, top + 4, AssetsWidth - 310, 21, m_window, nullptr, m_instance, nullptr);
-    const HWND import = CreateWindowExW(0, L"BUTTON", L"Import...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-        AssetsWidth - 292, top + 2, 62, 22, m_window,
-        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ImportAssetFile)), m_instance, nullptr);
-    m_assetUp = CreateWindowExW(0, L"BUTTON", L"Up", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-        AssetsWidth - 224, top + 2, 44, 22, m_window,
-        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetUp)), m_instance, nullptr);
-    const HWND refresh = CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-        AssetsWidth - 80, top + 2, 70, 22, m_window,
-        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(RefreshAssetList)), m_instance, nullptr);
-    const HWND newScript = CreateWindowExW(0, L"BUTTON", L"New Script", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-        AssetsWidth - 174, top + 2, 88, 22, m_window,
-        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(NewScriptMenu)), m_instance, nullptr);
-    m_assets = CreateWindowExW(0, L"LISTBOX", nullptr,
-        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
-        10, top + 25, AssetsWidth - 20, ConsoleHeight - 32, m_window,
-        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetList)), m_instance, nullptr);
-    if (!m_assetLocation || !import || !m_assetUp || !refresh || !newScript || !m_assets)
+        10, top + 4, 105, 21, m_window, nullptr, m_instance, nullptr);
+    const HWND add = control(L"BUTTON", L"+ Add", BS_OWNERDRAW, 116, 2, 48, 22, NewScriptMenu);
+    const HWND import = control(L"BUTTON", L"Import", BS_OWNERDRAW, 169, 2, 56, 22, ImportAssetFile);
+    m_assetUp = control(L"BUTTON", L"Up", BS_OWNERDRAW, 230, 2, 32, 22, AssetUp);
+    m_assetSearch = control(L"EDIT", L"", WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL,
+        267, 2, AssetsWidth - 277, 22, AssetSearch);
+    m_assetFolders = control(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
+        10, 27, 100, ConsoleHeight - 34, AssetFolders);
+    m_assets = control(WC_LISTVIEWW, nullptr, WS_TABSTOP | WS_BORDER | LVS_ICON | LVS_AUTOARRANGE |
+        LVS_SINGLESEL | LVS_SHAREIMAGELISTS, 116, 27, AssetsWidth - 126, ConsoleHeight - 34, AssetList);
+    if (!m_assetLocation || !add || !import || !m_assetUp || !m_assetSearch || !m_assetFolders || !m_assets)
     {
         LogError("Could not create the assets panel.");
         return false;
+    }
+    SendMessageW(m_assetSearch, EM_SETCUEBANNER, FALSE, reinterpret_cast<LPARAM>(L"Search assets"));
+    SendMessageW(m_assetSearch, EM_SETLIMITTEXT, 127, 0);
+    ListView_SetBkColor(m_assets, ConsoleBackground);
+    ListView_SetTextBkColor(m_assets, CLR_NONE);
+    ListView_SetTextColor(m_assets, EditorText);
+    ListView_SetExtendedListViewStyle(m_assets, LVS_EX_DOUBLEBUFFER);
+    ListView_SetIconSpacing(m_assets, 92, 67);
+    const auto icons = ImageList_Create(32, 32, ILC_COLOR32 | ILC_MASK, 3, 0);
+    m_assetIcons = icons;
+    if (icons)
+    {
+        for (const auto id : {SIID_FOLDER, SIID_DOCNOASSOC, SIID_DOCASSOC})
+        {
+            SHSTOCKICONINFO icon{sizeof(icon)};
+            const bool loaded = SUCCEEDED(SHGetStockIconInfo(id, SHGSI_ICON | SHGSI_LARGEICON, &icon));
+            ImageList_AddIcon(icons, loaded ? icon.hIcon : LoadIconW(nullptr, IDI_APPLICATION));
+            if (loaded)
+                DestroyIcon(icon.hIcon);
+        }
+        ListView_SetImageList(m_assets, icons, LVSIL_NORMAL);
     }
     RefreshAssets();
     return true;
@@ -768,50 +797,71 @@ std::filesystem::path Application::AssetDirectory() const
     return m_assetFolder.empty() ? root : root / m_assetFolder;
 }
 
+bool Application::CheckAssetDirectory(bool createRoot) const
+{
+    if (m_projectPath.empty())
+        return false;
+    auto path = m_projectPath.parent_path() / L"Assets";
+    const auto safeDirectory = [](const auto& directory)
+    {
+        const auto attributes = GetFileAttributesW(directory.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+    };
+    if (createRoot && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)
+        CreateDirectoryW(path.c_str(), nullptr);
+    if (!safeDirectory(path))
+        return false;
+    for (const auto& part : m_assetFolder)
+    {
+        path /= part;
+        if (!safeDirectory(path))
+            return false;
+    }
+    return true;
+}
+
 void Application::OpenSelectedAssetFolder()
 {
-    const auto selected = SendMessageW(m_assets, LB_GETCURSEL, 0, 0);
-    if (selected == LB_ERR)
-        return;
-    const auto length = SendMessageW(m_assets, LB_GETTEXTLEN, selected, 0);
-    if (length <= 1)
-        return;
+    const int index = ListView_GetNextItem(m_assets, -1, LVNI_SELECTED);
+    if (index >= 0 && static_cast<size_t>(index) < m_visibleAssets.size())
+        OpenAssetFolder(m_assetFolder / m_visibleAssets[index]);
+}
 
-    std::wstring name(static_cast<size_t>(length) + 1, L'\0');
-    if (SendMessageW(m_assets, LB_GETTEXT, selected, reinterpret_cast<LPARAM>(name.data())) != length)
-        return;
-    name.resize(static_cast<size_t>(length));
-    if (!name.ends_with(L'/'))
-        return;
-    name.pop_back();
-
-    // A junction or symlink may point outside this project's Assets directory.
-    const DWORD attributes = GetFileAttributesW((AssetDirectory() / name).c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
-        (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-    {
-        LogError("Could not open the selected asset folder.");
-        RefreshAssets();
-        return;
-    }
-    m_assetFolder /= name;
+void Application::OpenAssetFolder(const std::filesystem::path& fragment)
+{
+    const auto previous = m_assetFolder;
+    m_assetFolder = fragment;
+    if (!fragment.empty() && !CheckAssetDirectory())
+        m_assetFolder = previous;
+    else
+        SetWindowTextW(m_assetSearch, L"");
     RefreshAssets();
 }
 
-void Application::ShowNewScriptMenu()
+void Application::ShowAssetMenu(POINT point)
 {
+    if (m_projectPath.empty())
+        return;
     const HMENU menu = CreatePopupMenu();
-    if (!menu)
+    const HMENU scripts = CreatePopupMenu();
+    if (!menu || !scripts)
     {
         LogWin32Error("CreatePopupMenu (New Script)", GetLastError());
+        if (menu)
+            DestroyMenu(menu);
+        if (scripts)
+            DestroyMenu(scripts);
         return;
     }
-    AppendMenuW(menu, MF_STRING, NewCSharpScript, L"C# Script");
-    AppendMenuW(menu, MF_STRING, NewCppScript, L"C++ Script");
-    RECT button{};
-    GetWindowRect(GetDlgItem(m_window, NewScriptMenu), &button);
-    const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
-        button.left, button.bottom, 0, m_window, nullptr);
+    AppendMenuW(menu, MF_STRING, NewAssetFile, L"New File");
+    AppendMenuW(scripts, MF_STRING, NewCSharpScript, L"C# Script");
+    AppendMenuW(scripts, MF_STRING, NewCppScript, L"C++ Script");
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scripts), L"New Script");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, RefreshAssetList, L"Refresh");
+    const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+        point.x, point.y, 0, m_window, nullptr);
     DestroyMenu(menu);
     if (command)
         HandleCommand(command);
@@ -842,9 +892,7 @@ void Application::ImportAsset()
 
     const std::filesystem::path source(filename.c_str());
     const auto directory = AssetDirectory();
-    std::error_code error;
-    std::filesystem::create_directory(directory, error);
-    if (error)
+    if (!CheckAssetDirectory(true))
     {
         LogError("Could not create the project's Assets folder.");
         return;
@@ -864,20 +912,17 @@ void Application::ImportAsset()
     }
 
     RefreshAssets();
-    SendMessageW(m_assets, LB_SELECTSTRING, static_cast<WPARAM>(-1),
-        reinterpret_cast<LPARAM>(source.filename().c_str()));
+    SelectAsset(source.filename().wstring());
     LogInfo("Asset imported.");
 }
 
-void Application::CreateScript(bool managed)
+void Application::CreateAssetFile(AssetKind kind)
 {
     if (m_projectPath.empty())
         return;
 
     const auto directory = AssetDirectory();
-    std::error_code error;
-    std::filesystem::create_directory(directory, error);
-    if (error)
+    if (!CheckAssetDirectory(true))
     {
         LogError("Could not create the project's Assets folder.");
         return;
@@ -885,10 +930,11 @@ void Application::CreateScript(bool managed)
 
     for (int number = 1; number <= 1000; ++number)
     {
-        const std::string name = number == 1 ? "NewScript" : std::format("NewScript{}", number);
-        const std::string filename = name + (managed ? ".cs" : ".cpp");
+        const std::string base = kind == AssetKind::Text ? "NewFile" : "NewScript";
+        const std::string name = number == 1 ? base : base + std::to_string(number);
+        const std::string filename = name + (kind == AssetKind::Text ? ".txt" : kind == AssetKind::CSharp ? ".cs" : ".cpp");
         const auto path = directory / filename;
-        const auto source = managed
+        const auto source = kind == AssetKind::Text ? std::string{} : kind == AssetKind::CSharp
             ? std::format("namespace Hiro.Game;\r\n\r\npublic static class {}\r\n{{\r\n}}\r\n", name)
             : std::format("namespace Hiro::Game\r\n{{\r\nstruct {}\r\n{{\r\n}};\r\n}}\r\n", name);
 
@@ -900,7 +946,7 @@ void Application::CreateScript(bool managed)
             const DWORD failure = GetLastError();
             if (failure == ERROR_FILE_EXISTS || failure == ERROR_ALREADY_EXISTS)
                 continue;
-            LogWin32Error("Create script", failure);
+            LogWin32Error("Create asset", failure);
             return;
         }
 
@@ -911,18 +957,29 @@ void Application::CreateScript(bool managed)
         if (!success || written != source.size())
         {
             DeleteFileW(path.c_str());
-            LogWin32Error("Write script", failure);
+            LogWin32Error("Write asset", failure);
             return;
         }
 
         RefreshAssets();
-        const auto nameInList = path.filename().wstring();
-        SendMessageW(m_assets, LB_SELECTSTRING, static_cast<WPARAM>(-1),
-            reinterpret_cast<LPARAM>(nameInList.c_str()));
+        SelectAsset(path.filename().wstring());
         LogInfo(std::format("Created {}.", filename).c_str());
         return;
     }
-    LogError("Could not find an available script name.");
+    LogError("Could not find an available asset name.");
+}
+
+void Application::SelectAsset(const std::wstring& name)
+{
+    LVFINDINFOW find{};
+    find.flags = LVFI_STRING;
+    find.psz = name.c_str();
+    const int index = ListView_FindItem(m_assets, -1, &find);
+    if (index >= 0)
+    {
+        ListView_SetItemState(m_assets, index, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_EnsureVisible(m_assets, index, FALSE);
+    }
 }
 
 void Application::RefreshAssets()
@@ -933,10 +990,10 @@ void Application::RefreshAssets()
     SetWindowTextW(m_assetLocation, location.generic_wstring().c_str());
     EnableWindow(m_assetUp, !m_assetFolder.empty());
 
-    std::vector<std::wstring> entries;
-    if (m_projectPath.empty())
-        entries.emplace_back(L"Open a .hiro project to browse assets.");
-    else
+    if (!m_assets || !m_assetFolders || !m_assetSearch)
+        return;
+    std::vector<std::pair<std::filesystem::path, bool>> entries;
+    if (CheckAssetDirectory())
     {
         // Keep paths relative to the project, regardless of the engine's working directory.
         std::error_code error;
@@ -944,25 +1001,54 @@ void Application::RefreshAssets()
         const std::filesystem::directory_iterator end;
         for (; !error && item != end; item.increment(error))
         {
-            auto name = item->path().filename().wstring();
-            if (item->is_directory(error))
-                name += L"/";
-            if (!error)
-                entries.push_back(std::move(name));
+            const auto attributes = GetFileAttributesW(item->path().c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                entries.emplace_back(item->path().filename(), (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0);
         }
         if (error && error != std::errc::no_such_file_or_directory)
         {
             LogError("Could not read the project's Assets folder.");
-            entries = {L"Could not read Assets."};
         }
-        else if (entries.empty())
-            entries.emplace_back(L"No assets yet.");
-        else
-            std::ranges::sort(entries);
+        std::ranges::sort(entries, [](const auto& a, const auto& b)
+        {
+            return a.second != b.second ? a.second > b.second : a.first < b.first;
+        });
     }
-    SendMessageW(m_assets, LB_RESETCONTENT, 0, 0);
-    for (const auto& entry : entries)
-        SendMessageW(m_assets, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(entry.c_str()));
+
+    wchar_t search[128]{};
+    GetWindowTextW(m_assetSearch, search, static_cast<int>(std::size(search)));
+    const std::wstring_view query(search);
+    ListView_DeleteAllItems(m_assets);
+    SendMessageW(m_assetFolders, LB_RESETCONTENT, 0, 0);
+    m_visibleAssets.clear();
+    m_visibleFolders.clear();
+    const auto addFolder = [&](const std::filesystem::path& folder, const std::wstring& label)
+    {
+        const auto index = SendMessageW(m_assetFolders, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        if (index >= 0)
+            m_visibleFolders.push_back(folder);
+    };
+    addFolder({}, L"Assets");
+    if (!m_assetFolder.empty())
+        addFolder(m_assetFolder, L"  " + m_assetFolder.filename().wstring());
+    for (const auto& [entry, folder] : entries)
+    {
+        auto name = entry.wstring();
+        if (folder)
+            addFolder(m_assetFolder / entry, L"  " + name);
+        if (!query.empty() && std::search(name.begin(), name.end(), query.begin(), query.end(),
+                [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); }) == name.end())
+            continue;
+        const auto extension = entry.extension().wstring();
+        const bool script = extension == L".cs" || extension == L".cpp" || extension == L".h";
+        LVITEMW card{};
+        card.mask = LVIF_TEXT | LVIF_IMAGE;
+        card.iItem = static_cast<int>(m_visibleAssets.size());
+        card.pszText = name.data();
+        card.iImage = folder ? 0 : script ? 2 : 1;
+        if (ListView_InsertItem(m_assets, &card) >= 0)
+            m_visibleAssets.push_back(entry);
+    }
 }
 
 bool Application::CreateConsolePanel()
@@ -1623,18 +1709,23 @@ void Application::HandleCommand(UINT command)
         RefreshAssets();
         return;
     case AssetUp:
-        m_assetFolder = m_assetFolder.parent_path();
-        RefreshAssets();
+        OpenAssetFolder(m_assetFolder.parent_path());
         return;
     case NewScriptMenu:
-        ShowNewScriptMenu();
+    {
+        RECT button{};
+        GetWindowRect(GetDlgItem(m_window, NewScriptMenu), &button);
+        ShowAssetMenu({button.left, button.bottom});
         return;
+    }
     case ImportAssetFile:
         ImportAsset();
         return;
     case NewCSharpScript:
     case NewCppScript:
-        CreateScript(command == NewCSharpScript);
+    case NewAssetFile:
+        CreateAssetFile(command == NewAssetFile ? AssetKind::Text :
+            command == NewCSharpScript ? AssetKind::CSharp : AssetKind::Cpp);
         return;
     case Play:
         if (m_playback != Playback::Playing)
@@ -2015,16 +2106,47 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         const auto creation = reinterpret_cast<const CREATESTRUCTW*>(lParam);
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(creation->lpCreateParams));
     }
+    if (app && message == WM_CONTEXTMENU && wParam &&
+        (reinterpret_cast<HWND>(wParam) == app->m_assets || reinterpret_cast<HWND>(wParam) == app->m_assetFolders))
+    {
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        if (point.x == -1 && point.y == -1)
+        {
+            RECT assets{};
+            GetWindowRect(reinterpret_cast<HWND>(wParam), &assets);
+            point = {assets.left + 8, assets.top + 8};
+        }
+        app->ShowAssetMenu(point);
+        return 0;
+    }
+    if (app && message == WM_NOTIFY)
+    {
+        const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
+        if (notification->hwndFrom == app->m_assets && notification->code == NM_DBLCLK)
+        {
+            app->OpenSelectedAssetFolder();
+            return 0;
+        }
+    }
     if (message == WM_COMMAND || message == WM_HSCROLL)
     {
         if (app)
         {
             if (message == WM_COMMAND)
             {
-                if (LOWORD(wParam) == AssetList)
+                if (LOWORD(wParam) == AssetFolders)
                 {
                     if (HIWORD(wParam) == LBN_DBLCLK)
-                        app->OpenSelectedAssetFolder();
+                    {
+                        const auto selected = SendMessageW(app->m_assetFolders, LB_GETCURSEL, 0, 0);
+                        if (selected >= 0 && static_cast<size_t>(selected) < app->m_visibleFolders.size())
+                            app->OpenAssetFolder(app->m_visibleFolders[selected]);
+                    }
+                }
+                else if (LOWORD(wParam) == AssetSearch)
+                {
+                    if (HIWORD(wParam) == EN_CHANGE)
+                        app->RefreshAssets();
                 }
                 else if (LOWORD(wParam) == PlayerScript)
                 {
