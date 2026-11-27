@@ -92,5 +92,15 @@ bool ManagedGame::Initialize()
     }
 
     m_update = reinterpret_cast<UpdateFunction>(updateAddress);
+    void* moveAddress = nullptr;
+    status = loadAssembly(assembly.c_str(), L"Hiro.Game.BackgroundScript, Hiro.Game", L"MoveVertical",
+        UNMANAGEDCALLERSONLY_METHOD, nullptr, &moveAddress);
+    if (status != 0 || !moveAddress)
+    {
+        Hiro::LogError(std::format("Could not bind the C# MoveVertical method (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
+        return false;
+    }
+    m_moveVertical = reinterpret_cast<MoveFunction>(moveAddress);
     return true;
 }

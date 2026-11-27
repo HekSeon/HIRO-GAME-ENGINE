@@ -2,6 +2,7 @@
 #include <shellapi.h>
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <string_view>
@@ -132,19 +133,51 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         return color;
     };
 
+    const auto advanceMovement = [&](std::array<float, 2> offset, float horizontal, float vertical, float delta)
+    {
+        offset[0] = Hiro::Game::MoveHorizontal(offset[0], horizontal, delta);
+#ifdef HIRO_ENABLE_CSHARP
+        offset[1] = managedGame.MoveVertical(offset[1], vertical, delta);
+#else
+        offset[1] = Hiro::Game::MoveHorizontal(offset[1], vertical, delta);
+#endif
+        for (float& axis : offset)
+            axis = std::clamp(axis, -0.45f, 0.45f);
+        return offset;
+    };
+    std::array<float, 2> offset{};
+    float previousElapsed = 0.0f;
+    const auto updateMovement = [&](float elapsed, bool focused)
+    {
+        if (elapsed == 0.0f || elapsed < previousElapsed)
+            offset = {};
+        const float delta = std::clamp(elapsed - previousElapsed, 0.0f, 0.05f);
+        previousElapsed = elapsed;
+        if (focused && delta > 0.0f)
+        {
+            const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+            const float horizontal = static_cast<float>(down(VK_RIGHT)) - static_cast<float>(down(VK_LEFT));
+            const float vertical = static_cast<float>(down(VK_UP)) - static_cast<float>(down(VK_DOWN));
+            offset = advanceMovement(offset, horizontal, vertical, delta);
+        }
+        return offset;
+    };
+
     if (options.scriptSmokeTest)
     {
         const auto first = updateBackground(0.0f);
         const auto next = updateBackground(1.0f);
-        const bool nativeChanged = next[0] > first[0];
+        const auto moved = advanceMovement({}, 1.0f, -1.0f, 0.25f);
+        const bool nativeChanged = next[0] > first[0] && std::abs(moved[0] - 0.20f) < 0.0001f;
+        const bool verticalChanged = std::abs(moved[1] + 0.20f) < 0.0001f;
 #ifdef HIRO_ENABLE_CSHARP
         const bool managedChanged = std::abs(first[2] - 0.40f) < 0.0001f && next[2] < first[2];
-        const bool passed = nativeChanged && managedChanged;
+        const bool passed = nativeChanged && managedChanged && verticalChanged;
 #else
-        const bool passed = nativeChanged;
+        const bool passed = nativeChanged && verticalChanged;
 #endif
         if (!passed)
-            Hiro::LogError("Gameplay smoke test did not produce the expected color change.");
+            Hiro::LogError("Gameplay smoke test did not produce the expected color and movement.");
         return passed ? 0 : 1;
     }
 
@@ -155,11 +188,16 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             return 1;
 
         if (options.renderSmokeTest)
-            return editor.Render(updateBackground(0.0f)) && editor.TestPreviewControls() ? 0 : 1;
+            return editor.Render(updateBackground(0.0f), advanceMovement({}, 1.0f, 1.0f, 0.25f)) &&
+                editor.TestPreviewControls() ? 0 : 1;
 
         editor.Show(showCommand);
         return RunFrames([&] { return editor.IsEditorMinimized(); },
-            [&] { return editor.Render(updateBackground(editor.ElapsedSeconds())); }, &editor);
+            [&]
+            {
+                const float elapsed = editor.ElapsedSeconds();
+                return editor.Render(updateBackground(elapsed), updateMovement(elapsed, editor.HasGameplayFocus()));
+            }, &editor);
     }
 
     WNDCLASSEXW windowClass{};
@@ -196,18 +234,21 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     Hiro::LogInfo(useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
 
-    const auto renderProject = [&](float elapsedSeconds)
+    const auto renderProject = [&](float elapsedSeconds, const std::array<float, 2>& movement)
     {
-        return renderer->Render(Hiro::BuildSceneFrame(
+        auto frame = Hiro::BuildSceneFrame(
             updateBackground(elapsedSeconds), options.project.backgroundTint,
             {options.project.meshPosition, options.project.meshScale, options.project.meshRotation,
                 Hiro::MeshShape::Triangle, options.project.meshTint},
-            options.project.extraMeshes));
+            options.project.extraMeshes);
+        for (size_t axis = 0; axis < movement.size(); ++axis)
+            frame.meshes.front().meshPosition[axis] += movement[axis];
+        return renderer->Render(frame);
     };
 
     if (options.renderSmokeTest)
     {
-        const bool rendered = renderProject(0.0f) && renderProject(1.0f);
+        const bool rendered = renderProject(0.0f, {}) && renderProject(1.0f, advanceMovement({}, 1.0f, 1.0f, 0.25f));
         renderer.reset();
         DestroyWindow(window);
         return rendered ? 0 : 1;
@@ -218,7 +259,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
     {
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
-        return renderProject(elapsed.count());
+        return renderProject(elapsed.count(), updateMovement(elapsed.count(), GetActiveWindow() == window));
     });
     renderer.reset();
     if (IsWindow(window))

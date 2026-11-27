@@ -20,7 +20,8 @@ public:
     bool TranslateShortcut(MSG& message) const;
     bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
-    bool Render(const ClearColor& color);
+    bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {});
+    bool HasGameplayFocus() const;
     bool TestPreviewControls();
 
 private:

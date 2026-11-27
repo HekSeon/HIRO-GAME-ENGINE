@@ -892,6 +892,8 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
     if (message == WM_LBUTTONDOWN)
     {
+        if (app.m_playback != Playback::Stopped)
+            return 0;
         const auto hit = [&](const MeshSettings& mesh)
         {
             // Invert the render transform before testing the source vertices.
@@ -987,12 +989,20 @@ float Application::ElapsedSeconds() const
     return std::chrono::duration<float>(elapsed).count();
 }
 
-bool Application::Render(const ClearColor& color)
+bool Application::HasGameplayFocus() const
+{
+    return m_playback == Playback::Playing && GetActiveWindow() == m_window;
+}
+
+bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset)
 {
     if (m_titleDirty != HasUnsavedChanges())
         UpdateProjectTitle();
     RefreshConsole();
-    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes));
+    auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
+    for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
+        frame.meshes.front().meshPosition[axis] += gameplayOffset[axis];
+    return m_renderer->Render(frame);
 }
 
 bool Application::TestPreviewControls()
@@ -1058,6 +1068,8 @@ void Application::HandleCommand(UINT command)
     case Play:
         if (m_playback != Playback::Playing)
         {
+            if (m_playback == Playback::Stopped)
+                LogInfo("Play started. Use the arrow keys to move the first triangle.");
             m_playStarted = Clock::now();
             m_playback = Playback::Playing;
         }
