@@ -1272,8 +1272,17 @@ void Application::Show(int showCommand) const
     ShowWindow(m_window, showCommand);
 }
 
-bool Application::TranslateShortcut(MSG& message) const
+bool Application::TranslateShortcut(MSG& message)
 {
+    if (m_dragEdit && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
+    {
+        SelectedMesh().position = m_dragPosition;
+        // Capture loss normally commits the gesture. Clear the snapshot before releasing it.
+        m_dragEdit.reset();
+        ReleaseCapture();
+        ShowInspectorSelection();
+        return true;
+    }
     return TranslateAcceleratorW(m_window, m_shortcuts, &message) != 0;
 }
 

@@ -92,7 +92,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 }
 
 template<typename IsEditorMinimized, typename RenderFrame>
-int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame, const Hiro::Application* editor = nullptr)
+int RunFrames(IsEditorMinimized isMinimized, RenderFrame renderFrame, Hiro::Application* editor = nullptr)
 {
     while (true)
     {

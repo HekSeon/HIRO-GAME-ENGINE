@@ -17,7 +17,7 @@ public:
     bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
         const ProjectSettings& settings);
     void Show(int showCommand) const;
-    bool TranslateShortcut(MSG& message) const;
+    bool TranslateShortcut(MSG& message);
     bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
     bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {});
