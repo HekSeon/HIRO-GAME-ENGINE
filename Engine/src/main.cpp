@@ -292,6 +292,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             primary, options.project.extraMeshes);
         for (size_t axis = 0; axis < movement.size(); ++axis)
             frame.meshes[options.project.playerMesh].meshPosition[axis] += movement[axis];
+        Hiro::ApplyCamera(frame, options.project.camera);
         return renderer->Render(frame);
     };
 

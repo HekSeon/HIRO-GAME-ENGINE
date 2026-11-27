@@ -29,6 +29,15 @@ struct MeshSettings
     bool operator==(const MeshSettings&) const = default;
 };
 
+struct Camera2D
+{
+    std::array<int, 2> position{};
+    int zoomPercent = 100;
+    float Zoom() const { return zoomPercent / 100.0f; }
+    float Center(size_t axis) const { return position[axis] / 100.0f; }
+    bool operator==(const Camera2D&) const = default;
+};
+
 struct ProjectSettings
 {
     GraphicsApi graphicsApi = GraphicsApi::Direct3D11;
@@ -43,12 +52,14 @@ struct ProjectSettings
     int goalMesh = -1;
     std::wstring meshName;
     int playerSpeedPercent = 100;
+    Camera2D camera;
     bool operator==(const ProjectSettings&) const = default;
 };
 
 bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings);
 bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting = true);
 bool IsValidMeshName(const std::wstring& name);
+void ApplyCamera(SceneFrame& frame, const Camera2D& camera);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     const MeshSettings& primary,

@@ -362,7 +362,7 @@ bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
         m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
-        m_primaryMesh.name, m_playerSpeedPercent};
+        m_primaryMesh.name, m_playerSpeedPercent, m_savedSettings.camera};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -492,6 +492,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.playerMesh = m_playerMesh;
             settings.obstacleMask = m_obstacles;
             settings.goalMesh = m_goalMesh;
+            settings.camera = m_savedSettings.camera;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -1175,11 +1176,12 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         const auto hit = [&](const MeshSettings& mesh)
         {
             // Invert the render transform before testing the source vertices.
+            const auto& camera = app.m_savedSettings.camera;
             const float scale = mesh.scale / 100.0f;
-            const float u = (2.0f * (cursor.x - scene.left) / (scene.right - scene.left) -
-                1.0f - mesh.position[0] / 100.0f) / scale;
-            const float v = (1.0f - 2.0f * (cursor.y - scene.top) / (scene.bottom - scene.top) -
-                mesh.position[1] / 100.0f) / scale;
+            const float u = ((2.0f * (cursor.x - scene.left) / (scene.right - scene.left) - 1.0f) /
+                camera.Zoom() + camera.Center(0) - mesh.position[0] / 100.0f) / scale;
+            const float v = ((1.0f - 2.0f * (cursor.y - scene.top) / (scene.bottom - scene.top)) /
+                camera.Zoom() + camera.Center(1) - mesh.position[1] / 100.0f) / scale;
             const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
             const float x = std::cos(angle) * u + std::sin(angle) * v;
             const float y = -std::sin(angle) * u + std::cos(angle) * v;
@@ -1248,8 +1250,9 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
             else
                 horizontal = 0;
         }
-        const int dx = static_cast<int>(std::lround(200.0 * horizontal / width));
-        const int dy = static_cast<int>(std::lround(200.0 * vertical / height));
+        const float zoom = app.m_savedSettings.camera.Zoom();
+        const int dx = static_cast<int>(std::lround(200.0 * horizontal / width / zoom));
+        const int dy = static_cast<int>(std::lround(200.0 * vertical / height / zoom));
         const std::array position{
             std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
             std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};
@@ -1328,6 +1331,7 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
+    ApplyCamera(frame, m_savedSettings.camera);
     return m_renderer->Render(frame);
 }
 
