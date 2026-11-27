@@ -72,7 +72,7 @@ private:
     void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
     void RunSavedProject();
-    bool PrepareEditorPlay();
+    bool PrepareEditorPlay(std::filesystem::path* exportBinaries = nullptr);
     enum class BuildState { Idle, Building, Cached, Succeeded, Failed };
     void ShowBuildState(BuildState state);
     bool ZoomViewportAt(POINT screenPoint, int wheelDelta);

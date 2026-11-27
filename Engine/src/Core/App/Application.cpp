@@ -725,7 +725,7 @@ void Application::ShowBuildState(BuildState state)
     RedrawWindow(m_buildStatus, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
 }
 
-bool Application::PrepareEditorPlay()
+bool Application::PrepareEditorPlay(std::filesystem::path* exportBinaries)
 {
     if (m_skipPreviewBuild || m_projectPath.empty())
         return true;
@@ -807,13 +807,19 @@ bool Application::PrepareEditorPlay()
         ShowBuildState(BuildState::Failed);
         return false;
     }
+    const auto binaries = output / L"bin";
+    if (exportBinaries)
+    {
+        *exportBinaries = binaries;
+        ShowBuildState(success);
+        return true;
+    }
     if (fingerprint == m_loadedPreviewFingerprint || fingerprint == readFingerprint(executable->parent_path() / L"source.sha256"))
     {
         ShowBuildState(success);
         return true;
     }
 
-    const auto binaries = output / L"bin";
     if (!m_nativePlayer->Reload(binaries / L"HiroNativePlayer.dll"))
     {
         ShowBuildState(BuildState::Failed);
@@ -849,7 +855,10 @@ void Application::ExportSavedProject()
 {
     if (!ChooseSavedVersion(L"Export Game"))
         return;
-    const auto destination = ExportGame(m_projectPath);
+    std::filesystem::path gameplayBinaries;
+    if (!PrepareEditorPlay(&gameplayBinaries))
+        return;
+    const auto destination = ExportGame(m_projectPath, gameplayBinaries);
     if (!destination)
     {
         MessageBoxW(m_window, L"Could not export the game. See the console for details.", L"Hiro", MB_OK | MB_ICONERROR);

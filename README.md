@@ -1,4 +1,4 @@
-# Hiro v0.6.5
+# Hiro v0.6.6
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
@@ -77,7 +77,7 @@ To change the saved zoom in the editor, select **Edit → Engine Settings → Ca
 
 ## Export an edited game
 
-Open a saved project in a Release editor and select **File → Export Game**. Hiro creates a **-Build** folder next to the project with the saved scene, local assets and the engine files. Open **Play.cmd** inside that folder. Exports use the same runtime requirements as the editor that created them.
+Open a saved project in a Release editor and select **File → Export Game**. Hiro builds current gameplay inputs if needed and creates a **-Build** folder next to the project with the saved scene, local assets and runtime binaries. Open **Play.cmd** inside that folder. Exports use the same runtime requirements as the editor that created them.
 
 ## Vulkan renderer
 

@@ -18,12 +18,14 @@ std::optional<std::filesystem::path> CurrentExecutable()
     return std::filesystem::path(executable);
 }
 
-std::optional<std::filesystem::path> ExportGame(const std::filesystem::path& project)
+std::optional<std::filesystem::path> ExportGame(const std::filesystem::path& project,
+    const std::filesystem::path& gameplayBinaries)
 {
     namespace fs = std::filesystem;
     const auto executable = CurrentExecutable();
     if (!executable)
         return std::nullopt;
+    const auto runtime = gameplayBinaries.empty() ? executable->parent_path() : gameplayBinaries;
 
     // Stage the package beside its destination so an interrupted export cannot expose a playable-looking bundle.
     const auto root = project.parent_path();
@@ -40,11 +42,10 @@ std::optional<std::filesystem::path> ExportGame(const std::filesystem::path& pro
     try
     {
         fs::copy_file(*executable, staging / L"HIROEngine.exe");
-        fs::copy_file(executable->parent_path() / L"HiroNativePlayer.dll", staging / L"HiroNativePlayer.dll");
+        fs::copy_file(runtime / L"HiroNativePlayer.dll", staging / L"HiroNativePlayer.dll");
         fs::copy_file(project, staging / L"Game.hiro");
 #ifdef HIRO_ENABLE_CSHARP
-        const auto runtime = executable->parent_path();
-        fs::copy_file(runtime / L"nethost.dll", staging / L"nethost.dll");
+        fs::copy_file(executable->parent_path() / L"nethost.dll", staging / L"nethost.dll");
         fs::create_directory(staging / L"Managed");
         for (const auto* filename : {L"Hiro.Game.dll", L"Hiro.Game.deps.json", L"Hiro.Game.runtimeconfig.json"})
             fs::copy_file(runtime / L"Managed" / filename, staging / L"Managed" / filename);
