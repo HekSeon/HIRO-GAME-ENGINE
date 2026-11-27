@@ -4,8 +4,6 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <string>
 #include <string_view>
 
 #include "BackgroundScript.h"
@@ -24,48 +22,12 @@ using Hiro::GraphicsApi;
 
 struct LaunchOptions
 {
-    GraphicsApi graphicsApi = GraphicsApi::Direct3D11;
-    std::wstring projectName = L"Untitled";
+    Hiro::ProjectSettings project;
+    std::filesystem::path projectPath;
     bool editor = false;
     bool scriptSmokeTest = false;
     bool renderSmokeTest = false;
 };
-
-bool ReadProject(const std::filesystem::path& path, LaunchOptions& options)
-{
-    if (path.extension() != L".hiro")
-        return false;
-
-    std::ifstream file(path);
-    std::string version;
-    std::string renderer;
-    if (!std::getline(file, version) || !std::getline(file, renderer))
-        return false;
-
-    // Some Windows editors prefix UTF-8 files with a byte order mark.
-    if (version.starts_with("\xEF\xBB\xBF"))
-        version.erase(0, 3);
-    if (version != "hiro=1")
-        return false;
-
-    if (renderer == "renderer=dx11")
-        options.graphicsApi = GraphicsApi::Direct3D11;
-    else if (renderer == "renderer=dx12")
-        options.graphicsApi = GraphicsApi::Direct3D12;
-    else
-        return false;
-
-    std::string line;
-    while (std::getline(file, line))
-        if (!line.empty())
-            return false;
-
-    if (!file.eof() || file.bad())
-        return false;
-
-    options.projectName = path.filename().wstring();
-    return true;
-}
 
 bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
 {
@@ -75,7 +37,10 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
         const std::wstring_view argument = arguments[index];
         if (argument == L"--project")
         {
-            if (++index == count || !ReadProject(arguments[index], options))
+            std::error_code error;
+            if (++index < count)
+                options.projectPath = std::filesystem::absolute(arguments[index], error);
+            if (index == count || error || !Hiro::LoadProject(options.projectPath, options.project))
             {
                 Hiro::LogError("Expected a valid .hiro file after --project.");
                 return false;
@@ -89,9 +54,9 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
         if (argument == L"--project")
             ++index;
         else if (argument == L"--dx11")
-            options.graphicsApi = GraphicsApi::Direct3D11;
+            options.project.graphicsApi = GraphicsApi::Direct3D11;
         else if (argument == L"--dx12")
-            options.graphicsApi = GraphicsApi::Direct3D12;
+            options.project.graphicsApi = GraphicsApi::Direct3D12;
         else if (argument == L"--editor")
             options.editor = true;
         else if (argument == L"--script-smoke-test")
@@ -184,7 +149,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     if (options.editor)
     {
         Hiro::Application editor;
-        if (!editor.Initialize(instance, options.projectName.c_str(), options.graphicsApi))
+        if (!editor.Initialize(instance, options.projectPath, options.project))
             return 1;
 
         if (options.renderSmokeTest)
@@ -207,7 +172,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         return 1;
     }
 
-    const bool useDirect3D12 = options.graphicsApi == GraphicsApi::Direct3D12;
+    const bool useDirect3D12 = options.project.graphicsApi == GraphicsApi::Direct3D12;
     const wchar_t* title = useDirect3D12 ? L"HIRO Engine | DirectX 12" : L"HIRO Engine | DirectX 11";
     // Both backends use a fixed back buffer until they can recreate it on resize.
     const HWND window = CreateWindowExW(0, WindowClass, title,
@@ -219,7 +184,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         return 1;
     }
 
-    auto renderer = Hiro::CreateRenderer(options.graphicsApi, window);
+    auto renderer = Hiro::CreateRenderer(options.project.graphicsApi, window);
     if (!renderer)
     {
         Hiro::LogError(useDirect3D12 ? "Could not initialize DirectX 12." : "Could not initialize DirectX 11.");
@@ -229,10 +194,15 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     Hiro::LogInfo(useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
 
+    const auto renderProject = [&](float elapsedSeconds)
+    {
+        return renderer->Render(Hiro::ApplyBackgroundTint(
+            updateBackground(elapsedSeconds), options.project.backgroundTint));
+    };
+
     if (options.renderSmokeTest)
     {
-        const bool rendered = renderer->Render(updateBackground(0.0f)) &&
-            renderer->Render(updateBackground(1.0f));
+        const bool rendered = renderProject(0.0f) && renderProject(1.0f);
         renderer.reset();
         DestroyWindow(window);
         return rendered ? 0 : 1;
@@ -243,7 +213,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
     {
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
-        return renderer->Render(updateBackground(elapsed.count()));
+        return renderProject(elapsed.count());
     });
     renderer.reset();
     if (IsWindow(window))

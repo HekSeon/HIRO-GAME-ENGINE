@@ -2,7 +2,6 @@
 #include "Core/Log.h"
 
 #include <commctrl.h>
-#include <algorithm>
 #include <string>
 
 namespace Hiro
@@ -16,10 +15,8 @@ constexpr int SceneWidth = 160;
 constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
-constexpr int DefaultTintPercent = 100;
-constexpr int MaxTintPercent = 200;
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
-enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint };
+enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save };
 }
 
 Application::~Application()
@@ -29,9 +26,12 @@ Application::~Application()
         DestroyWindow(m_window);
 }
 
-bool Application::Initialize(HINSTANCE instance, const wchar_t* projectName, GraphicsApi api)
+bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
+    const ProjectSettings& settings)
 {
     m_instance = instance;
+    m_projectPath = projectPath;
+    m_backgroundTint = settings.backgroundTint;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -47,7 +47,8 @@ bool Application::Initialize(HINSTANCE instance, const wchar_t* projectName, Gra
     constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     RECT bounds{0, 0, EditorWidth, ViewportHeight + ToolbarHeight};
     AdjustWindowRect(&bounds, style, TRUE);
-    const std::wstring title = std::wstring(L"Hiro | ") + projectName;
+    const std::wstring title = std::wstring(L"Hiro | ") +
+        (projectPath.empty() ? L"Untitled" : projectPath.filename().wstring());
     m_window = CreateWindowExW(0, EditorClass, title.c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
         bounds.right - bounds.left, bounds.bottom - bounds.top, nullptr, nullptr, instance, this);
     if (!m_window)
@@ -59,22 +60,24 @@ bool Application::Initialize(HINSTANCE instance, const wchar_t* projectName, Gra
     const HMENU menu = CreateMenu();
     const HMENU file = CreatePopupMenu();
     const HMENU edit = CreatePopupMenu();
-    const HMENU settings = CreatePopupMenu();
+    const HMENU settingsMenu = CreatePopupMenu();
     const HMENU graphics = CreatePopupMenu();
-    if (!menu || !file || !edit || !settings || !graphics)
+    if (!menu || !file || !edit || !settingsMenu || !graphics)
     {
-        for (const HMENU handle : {menu, file, edit, settings, graphics})
+        for (const HMENU handle : {menu, file, edit, settingsMenu, graphics})
             if (handle)
                 DestroyMenu(handle);
         LogError("Could not create the editor menus.");
         return false;
     }
 
+    AppendMenuW(file, MF_STRING | (m_projectPath.empty() ? MF_GRAYED : MF_ENABLED), Save, L"&Save Project");
+    AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
     AppendMenuW(graphics, MF_STRING, SelectDx12, L"DirectX 12");
-    AppendMenuW(settings, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
-    AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settings), L"Engine Settings");
+    AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
+    AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settingsMenu), L"Engine Settings");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(edit), L"&Edit");
     if (!SetMenu(m_window, menu))
@@ -107,7 +110,7 @@ bool Application::Initialize(HINSTANCE instance, const wchar_t* projectName, Gra
     }
 
     UpdateTransport();
-    return CreateScenePanels() && SelectGraphicsApi(api);
+    return CreateScenePanels() && SelectGraphicsApi(settings.graphicsApi);
 }
 
 bool Application::CreateScenePanels()
@@ -159,7 +162,7 @@ bool Application::CreateScenePanels()
             return false;
         }
         SendMessageW(m_tintSliders[channel], TBM_SETRANGE, FALSE, MAKELPARAM(0, MaxTintPercent));
-        SendMessageW(m_tintSliders[channel], TBM_SETPOS, TRUE, DefaultTintPercent);
+        SendMessageW(m_tintSliders[channel], TBM_SETPOS, TRUE, m_backgroundTint[channel]);
     }
     UpdateBackgroundTint();
     return true;
@@ -170,18 +173,10 @@ void Application::UpdateBackgroundTint()
     for (size_t channel = 0; channel < ColorChannels.size(); ++channel)
     {
         const auto percent = SendMessageW(m_tintSliders[channel], TBM_GETPOS, 0, 0);
-        m_backgroundTint[channel] = static_cast<float>(percent) / DefaultTintPercent;
+        m_backgroundTint[channel] = static_cast<int>(percent);
         const auto label = std::format(L"{}  {}%", ColorChannels[channel], percent);
         SetWindowTextW(m_tintLabels[channel], label.c_str());
     }
-}
-
-ClearColor Application::ApplyBackgroundTint(ClearColor color) const
-{
-    // Tint the gameplay output without changing its alpha or script state.
-    for (size_t channel = 0; channel < m_backgroundTint.size(); ++channel)
-        color[channel] = std::clamp(color[channel] * m_backgroundTint[channel], 0.0f, 1.0f);
-    return color;
 }
 
 bool Application::SelectGraphicsApi(GraphicsApi api)
@@ -236,7 +231,7 @@ float Application::ElapsedSeconds() const
 
 bool Application::Render(const ClearColor& color) const
 {
-    return m_renderer->Render(ApplyBackgroundTint(color));
+    return m_renderer->Render(ApplyBackgroundTint(color, m_backgroundTint));
 }
 
 bool Application::TestPreviewControls()
@@ -257,12 +252,13 @@ bool Application::TestPreviewControls()
         return false;
 
     constexpr ClearColor testColor{0.25f, 0.5f, 0.75f, 1.0f};
+    send(ResetTint);
     SendMessageW(m_tintSliders[0], TBM_SETPOS, TRUE, 50);
     SendMessageW(m_window, WM_HSCROLL, TB_THUMBPOSITION, reinterpret_cast<LPARAM>(m_tintSliders[0]));
-    if (ApplyBackgroundTint(testColor) != ClearColor{0.125f, 0.5f, 0.75f, 1.0f})
+    if (ApplyBackgroundTint(testColor, m_backgroundTint) != ClearColor{0.125f, 0.5f, 0.75f, 1.0f})
         return false;
     send(ResetTint);
-    if (ApplyBackgroundTint(testColor) != testColor)
+    if (ApplyBackgroundTint(testColor, m_backgroundTint) != testColor)
         return false;
 
     // Drive the same menu command used by the editor and render after switching.
@@ -300,6 +296,15 @@ void Application::HandleCommand(UINT command)
         return;
     case Exit:
         PostQuitMessage(0);
+        return;
+    case Save:
+        if (m_projectPath.empty())
+            return;
+        if (SaveProject(m_projectPath, {m_api, m_backgroundTint}))
+            LogInfo("Project saved.");
+        else
+            MessageBoxW(m_window, L"Could not save the project. See the console for details.",
+                L"Hiro", MB_OK | MB_ICONERROR);
         return;
     case ResetTint:
         for (const HWND slider : m_tintSliders)

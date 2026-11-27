@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Renderer/Renderer.h"
+#include "ProjectSettings.h"
 
 #include <chrono>
 
@@ -11,7 +11,8 @@ class Application
 public:
     ~Application();
 
-    bool Initialize(HINSTANCE instance, const wchar_t* projectName, GraphicsApi api);
+    bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
+        const ProjectSettings& settings);
     void Show(int showCommand) const;
     bool IsMinimized() const;
     float ElapsedSeconds() const;
@@ -24,7 +25,6 @@ private:
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
     bool CreateScenePanels();
     void UpdateBackgroundTint();
-    ClearColor ApplyBackgroundTint(ClearColor color) const;
     bool SelectGraphicsApi(GraphicsApi api);
     void HandleCommand(UINT command);
     void UpdateTransport() const;
@@ -36,7 +36,8 @@ private:
     HWND m_stop = nullptr;
     std::array<HWND, 3> m_tintSliders{};
     std::array<HWND, 3> m_tintLabels{};
-    std::array<float, 3> m_backgroundTint{1.0f, 1.0f, 1.0f};
+    std::array<int, 3> m_backgroundTint{};
+    std::filesystem::path m_projectPath;
     HMENU m_graphicsMenu = nullptr;
     HINSTANCE m_instance = nullptr;
     std::unique_ptr<RenderBackend> m_renderer;
