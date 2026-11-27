@@ -1,6 +1,8 @@
-# Hiro
+# Hiro v0.5.0
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
+
+Use the editor's **Window** menu to focus the Scene, Assets or Console panel.
 
 ## Build and install
 

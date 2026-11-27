@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(HIROEngine)
+project(HIROEngine VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,7 +36,9 @@ configure_file(cmake/BasicShaderSource.h.in generated/BasicShaderSource.h @ONLY)
 
 add_executable(${PROJECT_NAME} WIN32 ${SOURCES} ${HEADERS} ${SHADERS})
 target_include_directories(${PROJECT_NAME} PRIVATE Engine/src Game/Native "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>)
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>
+    HIRO_VERSION=L"${PROJECT_VERSION}")
 
 # Both Direct3D backends use DXGI for their swap chains.
 target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler opengl32 shell32 comctl32 comdlg32)
