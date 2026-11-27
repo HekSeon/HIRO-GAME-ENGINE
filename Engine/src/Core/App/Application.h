@@ -22,7 +22,7 @@ public:
     float ElapsedSeconds() const;
     bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {},
         const Camera2D* camera = nullptr);
-    const Camera2D& ProjectCamera() const { return m_savedSettings.camera; }
+    const Camera2D& ProjectCamera() const { return m_camera; }
     bool IsPreviewActive() const;
     bool IsPlaying() const;
     float PlayerSpeedMultiplier() const { return m_playerSpeedPercent / 100.0f; }
@@ -135,7 +135,9 @@ private:
     int m_goalMesh = -1;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
+    Camera2D m_camera;
     int m_playerSpeedPercent = 100;
+    HMENU m_zoomMenu = nullptr;
     HMENU m_speedMenu = nullptr;
     HMENU m_fileMenu = nullptr;
     HMENU m_editMenu = nullptr;

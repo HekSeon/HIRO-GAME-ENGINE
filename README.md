@@ -33,6 +33,8 @@ C++ gameplay code can include `<Hiro/Camera2D.h>` and adjust the camera in `Hiro
 
 With C# enabled, `Hiro.Game.BackgroundScript.UpdateCamera` in `Game/Managed/BackgroundScript.cs` receives the camera after the C++ callback. Use its `ref Camera2D` argument to update `X`, `Y`, or `ZoomPercent` before rendering. Rebuild Hiro to load the updated assembly.
 
+To change the saved zoom in the editor, select **Edit → Engine Settings → Camera Zoom** and save the project. The presets preserve the camera center.
+
 ## Export an edited game
 
 Open a saved project in a Release editor and select **File → Export Game**. Hiro creates a **-Build** folder next to the project with the saved scene, local assets and the engine files. Open **Play.cmd** inside that folder. Exports use the same runtime requirements as the editor that created them.

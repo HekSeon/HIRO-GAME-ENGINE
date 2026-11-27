@@ -47,7 +47,8 @@ enum Command : UINT
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
-    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText
+    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
+    Zoom50, Zoom100, Zoom150, Zoom200
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -134,6 +135,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
+    m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     m_backgroundTint = settings.backgroundTint;
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle,
@@ -173,9 +175,10 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     const HMENU settingsMenu = CreatePopupMenu();
     const HMENU graphics = CreatePopupMenu();
     const HMENU speed = CreatePopupMenu();
-    if (!menu || !file || !edit || !settingsMenu || !graphics || !speed)
+    const HMENU zoom = CreatePopupMenu();
+    if (!menu || !file || !edit || !settingsMenu || !graphics || !speed || !zoom)
     {
-        for (const HMENU handle : {menu, file, edit, settingsMenu, graphics, speed})
+        for (const HMENU handle : {menu, file, edit, settingsMenu, graphics, speed, zoom})
             if (handle)
                 DestroyMenu(handle);
         LogError("Could not create the editor menus.");
@@ -202,6 +205,11 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(speed, MF_STRING, SpeedNormal, L"100%");
     AppendMenuW(speed, MF_STRING, SpeedFast, L"150%");
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(speed), L"Player Speed");
+    AppendMenuW(zoom, MF_STRING, Zoom50, L"50%");
+    AppendMenuW(zoom, MF_STRING, Zoom100, L"100%");
+    AppendMenuW(zoom, MF_STRING, Zoom150, L"150%");
+    AppendMenuW(zoom, MF_STRING, Zoom200, L"200%");
+    AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(zoom), L"Camera Zoom");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
@@ -222,6 +230,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     }
     m_graphicsMenu = graphics;
     m_speedMenu = speed;
+    m_zoomMenu = zoom;
     m_fileMenu = file;
     m_editMenu = edit;
     ACCEL shortcuts[]{
@@ -328,6 +337,9 @@ void Application::LayoutEditor()
 void Application::UpdateProjectControls()
 {
     CheckMenuRadioItem(m_speedMenu, SpeedHalf, SpeedFast, SpeedHalf + m_playerSpeedPercent / 50 - 1, MF_BYCOMMAND);
+    for (UINT item = Zoom50; item <= Zoom200; ++item)
+        CheckMenuItem(m_zoomMenu, item, MF_BYCOMMAND |
+            (m_camera.zoomPercent == 50 * static_cast<int>(item - Zoom50 + 1) ? MF_CHECKED : MF_UNCHECKED));
     const bool hasProject = !m_projectPath.empty();
     UpdateProjectTitle();
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
@@ -345,7 +357,8 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
         m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
         m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh ||
-        m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent;
+        m_savedSettings.meshName != m_primaryMesh.name || m_savedSettings.playerSpeedPercent != m_playerSpeedPercent ||
+        m_savedSettings.camera != m_camera;
 }
 
 void Application::UpdateProjectTitle()
@@ -362,7 +375,7 @@ bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
         m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh,
-        m_primaryMesh.name, m_playerSpeedPercent, m_savedSettings.camera};
+        m_primaryMesh.name, m_playerSpeedPercent, m_camera};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -492,7 +505,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.playerMesh = m_playerMesh;
             settings.obstacleMask = m_obstacles;
             settings.goalMesh = m_goalMesh;
-            settings.camera = m_savedSettings.camera;
+            settings.camera = m_camera;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -511,6 +524,7 @@ void Application::ChooseProject(ProjectDialog action)
     const bool sameAssetRoot = path.parent_path() == m_projectPath.parent_path();
     m_projectPath = path;
     m_savedSettings = settings;
+    m_camera = settings.camera;
     m_playerSpeedPercent = settings.playerSpeedPercent;
     if (saveAs)
     {
@@ -1176,7 +1190,7 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         const auto hit = [&](const MeshSettings& mesh)
         {
             // Invert the render transform before testing the source vertices.
-            const auto& camera = app.m_savedSettings.camera;
+            const auto& camera = app.ProjectCamera();
             const float scale = mesh.scale / 100.0f;
             const float u = ((2.0f * (cursor.x - scene.left) / (scene.right - scene.left) - 1.0f) /
                 camera.Zoom() + camera.Center(0) - mesh.position[0] / 100.0f) / scale;
@@ -1250,7 +1264,7 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
             else
                 horizontal = 0;
         }
-        const float zoom = app.m_savedSettings.camera.Zoom();
+        const float zoom = app.ProjectCamera().Zoom();
         const int dx = static_cast<int>(std::lround(200.0 * horizontal / width / zoom));
         const int dy = static_cast<int>(std::lround(200.0 * vertical / height / zoom));
         const std::array position{
@@ -1494,6 +1508,16 @@ void Application::HandleCommand(UINT command)
         m_playerSpeedPercent = 50 * static_cast<int>(command - SpeedHalf + 1);
         UpdateProjectControls();
         LogInfo(std::format("Player speed set to {}%.", m_playerSpeedPercent).c_str());
+        return;
+    case Zoom50:
+    case Zoom100:
+    case Zoom150:
+    case Zoom200:
+        if (m_dragEdit)
+            ReleaseCapture();
+        m_camera.zoomPercent = 50 * static_cast<int>(command - Zoom50 + 1);
+        UpdateProjectControls();
+        LogInfo(std::format("Camera zoom set to {}%.", m_camera.zoomPercent).c_str());
         return;
     case Save:
         if (!m_projectPath.empty())
