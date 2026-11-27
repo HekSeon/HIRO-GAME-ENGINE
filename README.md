@@ -1,6 +1,6 @@
 # Hiro
 
-Hiro is a Windows game engine prototype with a scene editor, DirectX 11 and 12 rendering, and native C++ and managed C# gameplay.
+Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
 ## Build and install
 
@@ -23,4 +23,4 @@ From the installation folder:
 .\HIROEngine.exe --editor --project Projects/ObstacleCourse.hiro
 ```
 
-Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` to override the sample's DirectX 12 setting.
+Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.

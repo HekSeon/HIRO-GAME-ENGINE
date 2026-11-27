@@ -35,7 +35,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE Engine/src Game/Native "${CMA
 target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>)
 
 # Both Direct3D backends use DXGI for their swap chains.
-target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler shell32 comctl32 comdlg32)
+target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler opengl32 shell32 comctl32 comdlg32)
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"

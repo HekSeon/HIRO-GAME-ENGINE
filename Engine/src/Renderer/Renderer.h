@@ -23,7 +23,7 @@ struct SceneFrame
     ClearColor background;
     std::vector<MeshDraw> meshes;
 };
-enum class GraphicsApi { Direct3D11, Direct3D12 };
+enum class GraphicsApi { Direct3D11, Direct3D12, OpenGL };
 
 class RenderBackend
 {

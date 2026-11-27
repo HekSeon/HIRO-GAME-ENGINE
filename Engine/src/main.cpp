@@ -60,6 +60,8 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
             options.project.graphicsApi = GraphicsApi::Direct3D11;
         else if (argument == L"--dx12")
             options.project.graphicsApi = GraphicsApi::Direct3D12;
+        else if (argument == L"--opengl")
+            options.project.graphicsApi = GraphicsApi::OpenGL;
         else if (argument == L"--editor")
             options.editor = true;
         else if (argument == L"--script-smoke-test")
@@ -79,7 +81,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 {
     if (message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE)
         Hiro::GameplayKeyboard.Clear();
-    if (message == WM_DESTROY)
+    if (message == WM_CLOSE || message == WM_DESTROY)
     {
         PostQuitMessage(0);
         return 0;
@@ -230,6 +232,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
+    windowClass.style = options.project.graphicsApi == GraphicsApi::OpenGL ? CS_OWNDC : 0;
     windowClass.lpfnWndProc = WindowProc;
     windowClass.hInstance = instance;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -241,9 +244,11 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     }
 
     const bool useDirect3D12 = options.project.graphicsApi == GraphicsApi::Direct3D12;
-    const wchar_t* title = useDirect3D12 ? L"HIRO Engine | DirectX 12" : L"HIRO Engine | DirectX 11";
+    const bool useOpenGL = options.project.graphicsApi == GraphicsApi::OpenGL;
+    const wchar_t* title = useOpenGL ? L"HIRO Engine | OpenGL" :
+        useDirect3D12 ? L"HIRO Engine | DirectX 12" : L"HIRO Engine | DirectX 11";
     const HWND window = CreateWindowExW(0, WindowClass, title,
-        WS_OVERLAPPEDWINDOW,
+        WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance, nullptr);
     if (!window)
     {
@@ -254,12 +259,14 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     auto renderer = Hiro::CreateRenderer(options.project.graphicsApi, window);
     if (!renderer)
     {
-        Hiro::LogError(useDirect3D12 ? "Could not initialize DirectX 12." : "Could not initialize DirectX 11.");
+        Hiro::LogError(useOpenGL ? "Could not initialize OpenGL." :
+            useDirect3D12 ? "Could not initialize DirectX 12." : "Could not initialize DirectX 11.");
         DestroyWindow(window);
         return 1;
     }
 
-    Hiro::LogInfo(useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
+    Hiro::LogInfo(useOpenGL ? "OpenGL renderer ready." :
+        useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
 
     const Hiro::MeshSettings primary{options.project.meshPosition, options.project.meshScale,
         options.project.meshRotation, Hiro::MeshShape::Triangle, options.project.meshTint};
@@ -341,7 +348,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     LocalFree(arguments);
     if (!validOptions)
     {
-        Hiro::LogInfo("Usage: HIROEngine [--editor] [--project <file.hiro>] [--dx11 | --dx12]");
+        Hiro::LogInfo("Usage: HIROEngine [--editor] [--project <file.hiro>] [--dx11 | --dx12 | --opengl]");
         return 1;
     }
 

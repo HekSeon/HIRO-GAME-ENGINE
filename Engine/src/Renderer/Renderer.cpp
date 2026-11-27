@@ -3,6 +3,7 @@
 #include "BasicShaders.h"
 #include "Core/Log.h"
 #include "D3D12Renderer.h"
+#include "OpenGLRenderer.h"
 #include "Graphics/D3D11Device.h"
 #include "Graphics/Swapchain/SwapChain.h"
 
@@ -130,6 +131,9 @@ std::unique_ptr<RenderBackend> CreateRenderer(GraphicsApi api, HWND window)
         break;
     case GraphicsApi::Direct3D12:
         renderer = std::make_unique<D3D12Renderer>();
+        break;
+    case GraphicsApi::OpenGL:
+        renderer = std::make_unique<OpenGLRenderer>();
         break;
     }
 

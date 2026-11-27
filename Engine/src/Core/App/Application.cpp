@@ -18,6 +18,7 @@ namespace Hiro
 namespace
 {
 constexpr wchar_t EditorClass[] = L"HiroEditorWindow";
+constexpr wchar_t OpenGLViewportClass[] = L"HiroOpenGLViewport";
 constexpr int ViewportWidth = 896;
 constexpr int ViewportHeight = 504;
 constexpr int SceneWidth = 160;
@@ -44,7 +45,7 @@ enum Command : UINT
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
-    RunProject
+    RunProject, SelectOpenGL
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -185,6 +186,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
     AppendMenuW(graphics, MF_STRING, SelectDx12, L"DirectX 12");
+    AppendMenuW(graphics, MF_STRING, SelectOpenGL, L"OpenGL");
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
@@ -992,7 +994,22 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
         return true;
 
     // A separate child window lets a new swap chain initialize before the old one is released.
-    const HWND viewport = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD,
+    if (api == GraphicsApi::OpenGL)
+    {
+        WNDCLASSW viewportClass{};
+        viewportClass.style = CS_OWNDC;
+        viewportClass.lpfnWndProc = DefWindowProcW;
+        viewportClass.hInstance = m_instance;
+        viewportClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        viewportClass.lpszClassName = OpenGLViewportClass;
+        if (!RegisterClassW(&viewportClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        {
+            LogWin32Error("Register OpenGL viewport", GetLastError());
+            return false;
+        }
+    }
+    const HWND viewport = CreateWindowExW(0, api == GraphicsApi::OpenGL ? OpenGLViewportClass : L"STATIC",
+        nullptr, WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
         SceneWidth, ToolbarHeight, ViewportWidth, ViewportHeight, m_window, nullptr, m_instance, nullptr);
     if (!viewport)
     {
@@ -1014,9 +1031,10 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
     m_api = api;
     LayoutEditor();
     ShowWindow(m_viewport, SW_SHOW);
-    CheckMenuRadioItem(m_graphicsMenu, SelectDx11, SelectDx12,
-        api == GraphicsApi::Direct3D11 ? SelectDx11 : SelectDx12, MF_BYCOMMAND);
-    LogInfo(api == GraphicsApi::Direct3D11 ? "Editor viewport uses DirectX 11." : "Editor viewport uses DirectX 12.");
+    const UINT selected = api == GraphicsApi::OpenGL ? 2 : api == GraphicsApi::Direct3D12 ? 1 : 0;
+    CheckMenuRadioItem(m_graphicsMenu, 0, 2, selected, MF_BYPOSITION);
+    LogInfo(api == GraphicsApi::OpenGL ? "Editor viewport uses OpenGL." :
+        api == GraphicsApi::Direct3D11 ? "Editor viewport uses DirectX 11." : "Editor viewport uses DirectX 12.");
     return true;
 }
 
@@ -1270,7 +1288,9 @@ void Application::HandleCommand(UINT command)
         break;
     case SelectDx11:
     case SelectDx12:
-        if (!SelectGraphicsApi(command == SelectDx11 ? GraphicsApi::Direct3D11 : GraphicsApi::Direct3D12))
+    case SelectOpenGL:
+        if (!SelectGraphicsApi(command == SelectOpenGL ? GraphicsApi::OpenGL :
+                command == SelectDx11 ? GraphicsApi::Direct3D11 : GraphicsApi::Direct3D12))
             LogError("Could not change the editor graphics API.");
         return;
     case Exit:

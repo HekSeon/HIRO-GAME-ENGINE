@@ -57,6 +57,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         loaded.graphicsApi = GraphicsApi::Direct3D11;
     else if (renderer == "renderer=dx12")
         loaded.graphicsApi = GraphicsApi::Direct3D12;
+    else if (renderer == "renderer=opengl")
+        loaded.graphicsApi = GraphicsApi::OpenGL;
     else
         return false;
 
@@ -195,7 +197,9 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     }
 
     std::ofstream file{std::filesystem::path(tempPath)};
-    file << "hiro=1\nrenderer=" << (settings.graphicsApi == GraphicsApi::Direct3D11 ? "dx11" : "dx12")
+    const char* renderer = settings.graphicsApi == GraphicsApi::OpenGL ? "opengl" :
+        settings.graphicsApi == GraphicsApi::Direct3D12 ? "dx12" : "dx11";
+    file << "hiro=1\nrenderer=" << renderer
          << "\nbackground_tint=" << settings.backgroundTint[0] << ',' << settings.backgroundTint[1]
          << ',' << settings.backgroundTint[2] << "\nmesh_position="
          << settings.meshPosition[0] << ',' << settings.meshPosition[1]
