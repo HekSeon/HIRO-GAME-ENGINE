@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "BackgroundScript.h"
+#include "Core/App/Application.h"
 #include "Core/Log.h"
 #include "Renderer/Renderer.h"
 #ifdef HIRO_ENABLE_CSHARP
@@ -24,6 +25,8 @@ using Hiro::GraphicsApi;
 struct LaunchOptions
 {
     GraphicsApi graphicsApi = GraphicsApi::Direct3D11;
+    std::wstring projectName = L"Untitled";
+    bool editor = false;
     bool scriptSmokeTest = false;
     bool renderSmokeTest = false;
 };
@@ -57,7 +60,11 @@ bool ReadProject(const std::filesystem::path& path, LaunchOptions& options)
         if (!line.empty())
             return false;
 
-    return file.eof() && !file.bad();
+    if (!file.eof() || file.bad())
+        return false;
+
+    options.projectName = path.filename().wstring();
+    return true;
 }
 
 bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
@@ -85,6 +92,8 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
             options.graphicsApi = GraphicsApi::Direct3D11;
         else if (argument == L"--dx12")
             options.graphicsApi = GraphicsApi::Direct3D12;
+        else if (argument == L"--editor")
+            options.editor = true;
         else if (argument == L"--script-smoke-test")
             options.scriptSmokeTest = true;
         else if (argument == L"--render-smoke-test")
@@ -106,6 +115,34 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
+}
+
+template<typename IsMinimized, typename RenderFrame>
+int RunFrames(IsMinimized isMinimized, RenderFrame renderFrame)
+{
+    while (true)
+    {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (message.message == WM_QUIT)
+                return static_cast<int>(message.wParam);
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+
+        if (isMinimized())
+        {
+            WaitMessage();
+            continue;
+        }
+
+        if (!renderFrame())
+        {
+            Hiro::LogError("The graphics backend failed to render a frame.");
+            return 1;
+        }
+    }
 }
 
 int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
@@ -142,6 +179,20 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         if (!passed)
             Hiro::LogError("Gameplay smoke test did not produce the expected color change.");
         return passed ? 0 : 1;
+    }
+
+    if (options.editor)
+    {
+        Hiro::Application editor;
+        if (!editor.Initialize(instance, options.projectName.c_str(), options.graphicsApi))
+            return 1;
+
+        if (options.renderSmokeTest)
+            return editor.Render(updateBackground(0.0f)) && editor.TestPreviewControls() ? 0 : 1;
+
+        editor.Show(showCommand);
+        return RunFrames([&] { return editor.IsMinimized(); },
+            [&] { return editor.Render(updateBackground(editor.ElapsedSeconds())); });
     }
 
     WNDCLASSEXW windowClass{};
@@ -189,32 +240,15 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     ShowWindow(window, showCommand);
     const auto startedAt = std::chrono::steady_clock::now();
-    while (true)
+    const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
     {
-        MSG message{};
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-        {
-            if (message.message == WM_QUIT)
-                return static_cast<int>(message.wParam);
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-
-        if (IsIconic(window))
-        {
-            WaitMessage();
-            continue;
-        }
-
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
-        if (!renderer->Render(updateBackground(elapsed.count())))
-        {
-            Hiro::LogError("The graphics backend failed to render a frame.");
-            renderer.reset();
-            DestroyWindow(window);
-            return 1;
-        }
-    }
+        return renderer->Render(updateBackground(elapsed.count()));
+    });
+    renderer.reset();
+    if (IsWindow(window))
+        DestroyWindow(window);
+    return result;
 }
 }
 
@@ -235,7 +269,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     LocalFree(arguments);
     if (!validOptions)
     {
-        Hiro::LogInfo("Usage: DX11Engine [--project <file.hiro>] [--dx11 | --dx12]");
+        Hiro::LogInfo("Usage: DX11Engine [--editor] [--project <file.hiro>] [--dx11 | --dx12]");
         return 1;
     }
 
