@@ -1260,7 +1260,7 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
 std::array<float, 2> Application::ResolveMovement(const std::array<float, 2>& current,
     const std::array<float, 2>& desired) const
 {
-    if (m_obstacles == 0 || current == desired)
+    if (current == desired)
         return desired;
     const auto frame = BuildSceneFrame({}, m_backgroundTint, m_primaryMesh, m_extraMeshes);
     return ResolveSceneMovement(frame, m_playerMesh, m_obstacles, current, desired);

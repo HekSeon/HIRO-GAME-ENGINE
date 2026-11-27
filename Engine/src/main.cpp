@@ -151,8 +151,6 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 #else
         offset[1] = Hiro::Game::MoveHorizontal(offset[1], vertical, delta);
 #endif
-        for (float& axis : offset)
-            axis = std::clamp(axis, -0.45f, 0.45f);
         return offset;
     };
     std::array<float, 2> offset{};

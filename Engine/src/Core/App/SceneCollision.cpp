@@ -41,14 +41,17 @@ Bounds MeshBounds(const MeshDraw& mesh)
 std::array<float, 2> ResolveSceneMovement(const SceneFrame& frame, size_t player, std::uint32_t obstacles,
     std::array<float, 2> offset, const std::array<float, 2>& desired)
 {
-    if (offset == desired || obstacles == 0)
+    if (offset == desired)
         return desired;
 
     const auto body = MeshBounds(frame.meshes[player]);
     // Sweep one axis at a time so diagonal motion can slide along a wall.
     for (size_t axis = 0; axis < offset.size(); ++axis)
     {
-        float move = desired[axis] - offset[axis];
+        // Partially visible meshes can move inward without snapping to the edge.
+        const float lower = (std::min)(offset[axis], -1.0f - body.low[axis]);
+        const float upper = (std::max)(offset[axis], 1.0f - body.high[axis]);
+        float move = std::clamp(desired[axis], lower, upper) - offset[axis];
         const size_t cross = 1 - axis;
         for (size_t index = 0; index < frame.meshes.size(); ++index)
         {
