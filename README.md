@@ -29,6 +29,8 @@ Hold **Shift** while dragging a mesh in the stopped editor viewport to move it a
 
 To set the 2D camera, add `camera=x,y,zoom` to a `.hiro` project. The center coordinates range from −100 to 100 in scene units, and zoom ranges from 50% to 200%. For example, `camera=25,0,150` centers the view to the right at 150% zoom. Existing projects default to `camera=0,0,100`.
 
+C++ gameplay code can include `<Hiro/Camera2D.h>` and adjust the camera in `Hiro::Game::UpdateCamera` in `Game/Native/BackgroundScript.h`. The callback receives the saved camera each frame. For example, set `camera.position = {25, 0};` and `camera.zoomPercent = 150;` to override the gameplay view. Rebuild Hiro to apply changes to the callback.
+
 ## Export an edited game
 
 Open a saved project in a Release editor and select **File → Export Game**. Hiro creates a **-Build** folder next to the project with the saved scene, local assets and the engine files. Open **Play.cmd** inside that folder. Exports use the same runtime requirements as the editor that created them.

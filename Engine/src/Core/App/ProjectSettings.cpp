@@ -111,8 +111,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         else if (field.starts_with(cameraKey))
         {
             std::array<int, 3> camera{};
-            if (!ParseComponents(field.substr(cameraKey.size()), camera, -200, 200) ||
-                std::abs(camera[0]) > 100 || std::abs(camera[1]) > 100 || camera[2] < 50)
+            if (!ParseComponents(field.substr(cameraKey.size()), camera, -Camera2D::CenterLimit, Camera2D::MaxZoom) ||
+                camera[0] > Camera2D::CenterLimit || camera[1] > Camera2D::CenterLimit || camera[2] < Camera2D::MinZoom)
                 return false;
             loaded.camera = {{camera[0], camera[1]}, camera[2]};
         }

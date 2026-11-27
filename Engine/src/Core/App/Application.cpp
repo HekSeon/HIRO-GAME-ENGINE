@@ -1320,7 +1320,12 @@ void Application::ShowGoalResult(bool reached)
     SetWindowTextW(m_previewStatus, reached ? L"Goal reached!  Press R to restart" : L"");
 }
 
-bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset)
+bool Application::IsPreviewActive() const
+{
+    return m_playback != Playback::Stopped;
+}
+
+bool Application::Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset, const Camera2D* camera)
 {
     if (m_titleDirty != HasUnsavedChanges())
         UpdateProjectTitle();
@@ -1331,7 +1336,7 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
-    ApplyCamera(frame, m_savedSettings.camera);
+    ApplyCamera(frame, camera ? *camera : ProjectCamera());
     return m_renderer->Render(frame);
 }
 

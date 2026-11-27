@@ -15,7 +15,7 @@ option(HIRO_ENABLE_VULKAN "Build the Vulkan renderer" OFF)
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "Engine/src/*.cpp" "Game/Native/*.cpp")
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS
-    "Engine/src/*.h" "Engine/src/*.hpp" "Game/Native/*.h" "Game/Native/*.hpp")
+    "Engine/src/*.h" "Engine/src/*.hpp" "Engine/include/*.h" "Game/Native/*.h" "Game/Native/*.hpp")
 file(GLOB_RECURSE SHADERS CONFIGURE_DEPENDS "Engine/shaders/*.hlsl")
 
 # Show HLSL in the IDE without asking MSBuild to compile it.
@@ -35,6 +35,9 @@ file(READ "${BASIC_PS}" HIRO_BASIC_PS)
 configure_file(cmake/BasicShaderSource.h.in generated/BasicShaderSource.h @ONLY)
 
 add_executable(${PROJECT_NAME} WIN32 ${SOURCES} ${HEADERS} ${SHADERS})
+add_library(HiroGameplay INTERFACE)
+target_include_directories(HiroGameplay INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Engine/include")
+target_link_libraries(${PROJECT_NAME} PRIVATE HiroGameplay)
 target_include_directories(${PROJECT_NAME} PRIVATE Engine/src Game/Native "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>)
 
@@ -61,6 +64,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION .)
+install(DIRECTORY Engine/include/ DESTINATION include)
 install(FILES LICENSE README.md DESTINATION .)
 install(FILES Game/ObstacleCourse.hiro DESTINATION Projects)
 

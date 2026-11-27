@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/Renderer.h"
+#include <Hiro/Camera2D.h>
 
 #include <filesystem>
 #include <cstdint>
@@ -27,15 +28,6 @@ struct MeshSettings
     COLORREF tint = RGB(255, 255, 255);
     std::wstring name;
     bool operator==(const MeshSettings&) const = default;
-};
-
-struct Camera2D
-{
-    std::array<int, 2> position{};
-    int zoomPercent = 100;
-    float Zoom() const { return zoomPercent / 100.0f; }
-    float Center(size_t axis) const { return position[axis] / 100.0f; }
-    bool operator==(const Camera2D&) const = default;
 };
 
 struct ProjectSettings

@@ -2,9 +2,18 @@
 
 #include <array>
 #include <cmath>
+#include <Hiro/Camera2D.h>
 
 namespace Hiro::Game
 {
+// Receives the saved camera as a starting point on each gameplay frame.
+inline void UpdateCamera(Camera2D& camera, float elapsedSeconds)
+{
+    // Set camera.position or camera.zoomPercent here to override the project view.
+    (void)camera;
+    (void)elapsedSeconds;
+}
+
 // Native gameplay sets the baseline color for this frame.
 inline std::array<float, 4> UpdateBackground(float elapsedSeconds)
 {

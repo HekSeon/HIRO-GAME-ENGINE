@@ -20,7 +20,10 @@ public:
     bool TranslateShortcut(MSG& message);
     bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
-    bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {});
+    bool Render(const ClearColor& color, const std::array<float, 2>& gameplayOffset = {},
+        const Camera2D* camera = nullptr);
+    const Camera2D& ProjectCamera() const { return m_savedSettings.camera; }
+    bool IsPreviewActive() const;
     bool IsPlaying() const;
     float PlayerSpeedMultiplier() const { return m_playerSpeedPercent / 100.0f; }
     void RestartPreview();
