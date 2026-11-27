@@ -74,6 +74,8 @@ private:
     bool SelectGraphicsApi(GraphicsApi api);
     void HandleCommand(UINT command);
     void UpdateTransport() const;
+    void CaptureLayout();
+    void LayoutEditor();
 
     HWND m_window = nullptr;
     HACCEL m_shortcuts = nullptr;
@@ -85,6 +87,13 @@ private:
     HWND m_previewStatus = nullptr;
     bool m_goalResultShown = false;
     HWND m_console = nullptr;
+    HWND m_consoleLabel = nullptr;
+    struct EditorControl
+    {
+        HWND window;
+        RECT original;
+    };
+    std::vector<EditorControl> m_layout;
     HWND m_assets = nullptr;
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;

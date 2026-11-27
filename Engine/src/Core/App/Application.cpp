@@ -25,6 +25,9 @@ constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
 constexpr int ConsoleHeight = 112;
+constexpr int EditorHeight = ToolbarHeight + ViewportHeight + ConsoleHeight;
+constexpr int MinEditorWidth = 960;
+constexpr int MinEditorHeight = 630;
 constexpr int AssetsWidth = 420;
 constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
@@ -145,8 +148,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
     }
 
-    constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-    RECT bounds{0, 0, EditorWidth, ViewportHeight + ToolbarHeight + ConsoleHeight};
+    constexpr DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+    RECT bounds{0, 0, EditorWidth, EditorHeight};
     AdjustWindowRect(&bounds, style, TRUE);
     const std::wstring title = std::wstring(L"Hiro | ") +
         (projectPath.empty() ? L"Untitled" : projectPath.filename().wstring());
@@ -247,10 +250,60 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         return false;
 
     UpdateProjectControls();
+    CaptureLayout();
+    LayoutEditor();
     if (!m_projectPath.empty())
         LogInfo("Project loaded.");
     RefreshConsole();
     return true;
+}
+
+void Application::CaptureLayout()
+{
+    // Record child rectangles once, so repeated resizes never accumulate rounding errors.
+    for (HWND child = GetWindow(m_window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
+    {
+        if (child == m_viewport)
+            continue;
+        RECT original{};
+        GetWindowRect(child, &original);
+        MapWindowPoints(nullptr, m_window, reinterpret_cast<POINT*>(&original), 2);
+        m_layout.push_back({child, original});
+    }
+}
+
+void Application::LayoutEditor()
+{
+    if (m_layout.empty() || IsIconic(m_window))
+        return;
+    RECT client{};
+    GetClientRect(m_window, &client);
+    if (client.right < SceneWidth + InspectorWidth || client.bottom <= ToolbarHeight + ConsoleHeight)
+        return;
+
+    if (m_dragEdit)
+        ReleaseCapture();
+    const int horizontal = client.right - EditorWidth;
+    const int vertical = client.bottom - EditorHeight;
+    for (const auto& control : m_layout)
+    {
+        const HWND child = control.window;
+        const auto& original = control.original;
+        int x = original.left;
+        int y = original.top;
+        int width = original.right - original.left;
+        if (child == m_play || child == m_pause || child == m_stop)
+            x += horizontal / 2;
+        else if (child == m_previewStatus || x >= SceneWidth + ViewportWidth)
+            x += horizontal;
+        if (y >= ToolbarHeight + ViewportHeight)
+            y += vertical;
+        if (child == m_console || child == m_consoleLabel)
+            width += horizontal;
+        SetWindowPos(child, nullptr, x, y, width, original.bottom - original.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    SetWindowPos(m_viewport, nullptr, SceneWidth, ToolbarHeight, ViewportWidth + horizontal,
+        ViewportHeight + vertical, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void Application::UpdateProjectControls()
@@ -688,14 +741,14 @@ bool Application::CreateConsolePanel()
     constexpr int top = ToolbarHeight + ViewportHeight;
     constexpr int left = AssetsWidth + 10;
     constexpr int width = EditorWidth - left - 10;
-    const HWND label = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
+    m_consoleLabel = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
         left, top + 4, width, 21, m_window, nullptr, m_instance, nullptr);
     m_console = CreateWindowExW(0, L"LISTBOX", nullptr,
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED |
         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
         left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
-    if (!label || !m_console)
+    if (!m_consoleLabel || !m_console)
     {
         LogError("Could not create the editor console.");
         return false;
@@ -959,6 +1012,7 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
         DestroyWindow(m_viewport);
     m_viewport = viewport;
     m_api = api;
+    LayoutEditor();
     ShowWindow(m_viewport, SW_SHOW);
     CheckMenuRadioItem(m_graphicsMenu, SelectDx11, SelectDx12,
         api == GraphicsApi::Direct3D11 ? SelectDx11 : SelectDx12, MF_BYCOMMAND);
@@ -977,12 +1031,16 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     {
         if (app.m_playback != Playback::Stopped)
             return 0;
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+        if (bounds.right <= 0 || bounds.bottom <= 0)
+            return 0;
         const auto hit = [&](const MeshSettings& mesh)
         {
             // Invert the render transform before testing the source vertices.
             const float scale = mesh.scale / 100.0f;
-            const float u = (2.0f * cursor.x / ViewportWidth - 1.0f - mesh.position[0] / 100.0f) / scale;
-            const float v = (1.0f - 2.0f * cursor.y / ViewportHeight - mesh.position[1] / 100.0f) / scale;
+            const float u = (2.0f * cursor.x / bounds.right - 1.0f - mesh.position[0] / 100.0f) / scale;
+            const float v = (1.0f - 2.0f * cursor.y / bounds.bottom - mesh.position[1] / 100.0f) / scale;
             const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
             const float x = std::cos(angle) * u + std::sin(angle) * v;
             const float y = -std::sin(angle) * u + std::cos(angle) * v;
@@ -1031,8 +1089,15 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     }
     if ((message == WM_MOUSEMOVE || message == WM_LBUTTONUP) && GetCapture() == window)
     {
-        const int dx = static_cast<int>(std::lround(200.0 * (cursor.x - app.m_dragStart.x) / ViewportWidth));
-        const int dy = static_cast<int>(std::lround(200.0 * (app.m_dragStart.y - cursor.y) / ViewportHeight));
+        RECT bounds{};
+        GetClientRect(window, &bounds);
+        if (bounds.right <= 0 || bounds.bottom <= 0)
+        {
+            ReleaseCapture();
+            return 0;
+        }
+        const int dx = static_cast<int>(std::lround(200.0 * (cursor.x - app.m_dragStart.x) / bounds.right));
+        const int dy = static_cast<int>(std::lround(200.0 * (app.m_dragStart.y - cursor.y) / bounds.bottom));
         const std::array position{
             std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
             std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};
@@ -1096,6 +1161,9 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     if (m_titleDirty != HasUnsavedChanges())
         UpdateProjectTitle();
     RefreshConsole();
+    RECT bounds{};
+    if (!GetClientRect(m_viewport, &bounds) || !m_renderer->Resize(bounds.right, bounds.bottom))
+        return false;
     auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
@@ -1371,6 +1439,21 @@ void Application::UpdateTransport() const
 
 LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == WM_GETMINMAXINFO)
+    {
+        RECT minimum{0, 0, MinEditorWidth, MinEditorHeight};
+        AdjustWindowRect(&minimum, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, TRUE);
+        auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+        info->ptMinTrackSize.x = minimum.right - minimum.left;
+        info->ptMinTrackSize.y = minimum.bottom - minimum.top;
+        return 0;
+    }
+    if (message == WM_SIZE && wParam != SIZE_MINIMIZED)
+    {
+        const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (app)
+            app->LayoutEditor();
+    }
     if (message == WM_ACTIVATE && LOWORD(wParam) == WA_INACTIVE)
         GameplayKeyboard.Clear();
     if (message == WM_ERASEBKGND)
