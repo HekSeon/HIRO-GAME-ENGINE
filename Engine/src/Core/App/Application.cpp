@@ -48,6 +48,7 @@ constexpr int AssetsWidth = 420;
 constexpr int DividerWidth = 10;
 constexpr float MoveHandleLength = 54.0f;
 constexpr float MoveHandleHitWidth = 8.0f;
+constexpr int ViewportGridStep = 25;
 constexpr int MinViewportWidth = 300;
 constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
@@ -71,7 +72,7 @@ enum Command : UINT
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
-    ToggleViewportGrid
+    ToggleViewportGrid, ToggleViewportSnap
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -263,6 +264,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING, FocusAssets, L"&Assets");
     AppendMenuW(window, MF_STRING, FocusConsole, L"&Console");
     AppendMenuW(window, MF_STRING | MF_CHECKED, ToggleViewportGrid, L"Viewport &Grid");
+    AppendMenuW(window, MF_STRING, ToggleViewportSnap, L"&Snap to Grid");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
     if (!SetMenu(m_window, menu))
     {
@@ -1970,9 +1972,16 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         const float zoom = app.ProjectCamera().Zoom();
         const int dx = static_cast<int>(std::lround(200.0 * horizontal / width / zoom));
         const int dy = static_cast<int>(std::lround(200.0 * vertical / height / zoom));
-        const std::array position{
-            std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
-            std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};
+        const bool snap = app.m_snapToViewportGrid || (wParam & MK_CONTROL);
+        const auto moveAxis = [snap](int original, int delta)
+        {
+            int position = original + delta;
+            // Keep the starting position on an axis that did not move.
+            if (snap && delta != 0)
+                position = static_cast<int>(std::lround(position / static_cast<double>(ViewportGridStep))) * ViewportGridStep;
+            return std::clamp(position, -MaxPositionPercent, MaxPositionPercent);
+        };
+        const std::array position{moveAxis(app.m_dragPosition[0], dx), moveAxis(app.m_dragPosition[1], dy)};
         if (position != app.SelectedMesh().position)
         {
             app.SelectedMesh().position = position;
@@ -2103,7 +2112,7 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
         std::vector<MeshDraw> grid;
         for (std::size_t axis = 0; axis < 2; ++axis)
         {
-            constexpr float spacing = 0.25f;
+            constexpr float spacing = ViewportGridStep / 100.0f;
             const float center = activeCamera.Center(axis);
             const float zoom = activeCamera.Zoom();
             const int first = static_cast<int>(std::ceil((center - 1.0f / zoom) / spacing));
@@ -2304,6 +2313,11 @@ void Application::HandleCommand(UINT command)
         m_showViewportGrid = !m_showViewportGrid;
         CheckMenuItem(GetMenu(m_window), ToggleViewportGrid, MF_BYCOMMAND |
             (m_showViewportGrid ? MF_CHECKED : MF_UNCHECKED));
+        return;
+    case ToggleViewportSnap:
+        m_snapToViewportGrid = !m_snapToViewportGrid;
+        CheckMenuItem(GetMenu(m_window), ToggleViewportSnap, MF_BYCOMMAND |
+            (m_snapToViewportGrid ? MF_CHECKED : MF_UNCHECKED));
         return;
     case ClearConsole:
         ClearLogHistory();
