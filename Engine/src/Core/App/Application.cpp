@@ -47,7 +47,7 @@ enum Command : UINT
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
-    SpeedHalf, SpeedNormal, SpeedFast, ExportProject
+    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -317,7 +317,7 @@ void Application::LayoutEditor()
             x += horizontal;
         if (y >= ToolbarHeight + ViewportHeight)
             y += vertical;
-        if (child == m_console || child == m_consoleLabel)
+        if (child == m_console)
             width += horizontal;
         SetWindowPos(child, nullptr, x, y, width, original.bottom - original.top, SWP_NOZORDER | SWP_NOACTIVATE);
     }
@@ -781,13 +781,16 @@ bool Application::CreateConsolePanel()
     constexpr int left = AssetsWidth + 10;
     constexpr int width = EditorWidth - left - 10;
     m_consoleLabel = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
-        left, top + 4, width, 21, m_window, nullptr, m_instance, nullptr);
+        left, top + 4, 65, 21, m_window, nullptr, m_instance, nullptr);
+    const HWND clear = CreateWindowExW(0, L"BUTTON", L"Clear", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        left + 72, top + 2, 56, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ClearConsole)), m_instance, nullptr);
     m_console = CreateWindowExW(0, L"LISTBOX", nullptr,
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED |
         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
         left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
-    if (!m_consoleLabel || !m_console)
+    if (!m_consoleLabel || !m_console || !clear)
     {
         LogError("Could not create the editor console.");
         return false;
@@ -1381,6 +1384,10 @@ void Application::HandleCommand(UINT command)
         return;
     case ExportProject:
         ExportSavedProject();
+        return;
+    case ClearConsole:
+        ClearLogHistory();
+        RefreshConsole();
         return;
     case SpeedHalf:
     case SpeedNormal:

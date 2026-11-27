@@ -68,6 +68,13 @@ inline std::optional<std::deque<LogEntry>> ReadLogHistory(std::uint64_t& revisio
     return history;
 }
 
+inline void ClearLogHistory()
+{
+    const std::lock_guard lock(Detail::LogMutex);
+    Detail::LogHistory.clear();
+    ++Detail::LogRevision;
+}
+
 inline void LogInfo(const char* message)
 {
     const std::lock_guard lock(Detail::LogMutex);
