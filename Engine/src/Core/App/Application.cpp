@@ -45,7 +45,7 @@ enum Command : UINT
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
-    RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom
+    RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -133,7 +133,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
     m_backgroundTint = settings.backgroundTint;
-    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
+    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle,
+        settings.meshTint, settings.meshName};
     m_extraMeshes = settings.extraMeshes;
     m_playerMesh = settings.playerMesh;
     m_obstacles = settings.obstacleMask;
@@ -331,7 +332,8 @@ bool Application::HasUnsavedChanges() const
         m_savedSettings.meshPosition != m_primaryMesh.position || m_savedSettings.meshScale != m_primaryMesh.scale ||
         m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
         m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh ||
-        m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh;
+        m_savedSettings.obstacleMask != m_obstacles || m_savedSettings.goalMesh != m_goalMesh ||
+        m_savedSettings.meshName != m_primaryMesh.name;
 }
 
 void Application::UpdateProjectTitle()
@@ -347,7 +349,7 @@ void Application::UpdateProjectTitle()
 bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
-        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh};
+        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh, m_obstacles, m_goalMesh, m_primaryMesh.name};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -460,6 +462,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.meshRotation = m_primaryMesh.rotation;
             settings.extraMeshes = m_extraMeshes;
             settings.meshTint = m_primaryMesh.tint;
+            settings.meshName = m_primaryMesh.name;
             settings.playerMesh = m_playerMesh;
             settings.obstacleMask = m_obstacles;
             settings.goalMesh = m_goalMesh;
@@ -497,7 +500,8 @@ void Application::ChooseProject(ProjectDialog action)
     m_dragEdit.reset();
     UpdateEditMenu();
     m_backgroundTint = settings.backgroundTint;
-    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
+    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle,
+        settings.meshTint, settings.meshName};
     m_extraMeshes = settings.extraMeshes;
     m_playerMesh = settings.playerMesh;
     m_obstacles = settings.obstacleMask;
@@ -818,6 +822,10 @@ bool Application::CreateScenePanels()
     const HWND sceneTitle = create(L"STATIC", L"Scene", SS_LEFT, 10, panelTop, SceneWidth - 20, 23);
     m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
         10, panelTop + 26, SceneWidth - 20, 130, SceneList);
+    m_nameField = create(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL,
+        10, panelTop + 164, SceneWidth - 20, 23);
+    m_renameButton = create(L"BUTTON", L"Rename Mesh", BS_OWNERDRAW,
+        10, panelTop + 193, SceneWidth - 20, 25, RenameMesh);
     const HWND inspectorTitle = create(L"STATIC", L"Inspector", SS_LEFT,
         inspectorLeft, panelTop, InspectorWidth - 20, 23);
     m_inspectorTitle = create(L"STATIC", L"Background tint", SS_LEFT,
@@ -832,12 +840,14 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 400, InspectorWidth - 20, 28, ToggleObstacle);
     m_inspectorGoal = create(L"BUTTON", L"Set as Goal", BS_OWNERDRAW,
         inspectorLeft, panelTop + 435, InspectorWidth - 20, 28, ToggleGoal);
-    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
+    if (!sceneTitle || !m_sceneList || !m_nameField || !m_renameButton ||
+        !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
         !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
     }
+    SendMessageW(m_nameField, EM_SETLIMITTEXT, MaxMeshNameLength, 0);
     RefreshSceneList();
 
     for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
@@ -867,11 +877,13 @@ void Application::RefreshSceneList()
     m_sceneSelection = (std::min)(m_sceneSelection, m_extraMeshes.size() + 1);
     SendMessageW(m_sceneList, LB_RESETCONTENT, 0, 0);
     SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background"));
-    SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Triangle"));
+    SendMessageW(m_sceneList, LB_ADDSTRING, 0,
+        reinterpret_cast<LPARAM>(m_primaryMesh.name.empty() ? L"Triangle" : m_primaryMesh.name.c_str()));
     for (size_t index = 0; index < m_extraMeshes.size(); ++index)
     {
-        const auto name = std::format(L"{} {}", m_extraMeshes[index].shape == MeshShape::Quad ? L"Quad" : L"Triangle",
-            index + 2);
+        const auto& mesh = m_extraMeshes[index];
+        const auto name = mesh.name.empty() ?
+            std::format(L"{} {}", mesh.shape == MeshShape::Quad ? L"Quad" : L"Triangle", index + 2) : mesh.name;
         SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
     }
     SendMessageW(m_sceneList, LB_SETCURSEL, m_sceneSelection, 0);
@@ -879,6 +891,10 @@ void Application::RefreshSceneList()
 
 void Application::ShowInspectorSelection()
 {
+    ShowWindow(m_nameField, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
+    ShowWindow(m_renameButton, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
+    if (m_sceneSelection != 0)
+        SetWindowTextW(m_nameField, SelectedMesh().name.c_str());
     ShowWindow(m_inspectorObstacle, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     ShowWindow(m_inspectorGoal, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     if (m_sceneSelection != 0)
@@ -1345,7 +1361,12 @@ void Application::HandleCommand(UINT command)
         const auto previous = CurrentSceneEdit();
         if (m_sceneSelection != 0)
         {
-            SelectedMesh() = {{}, DefaultMeshScale, 0, SelectedMesh().shape, SelectedMesh().tint};
+        {
+            auto& mesh = SelectedMesh();
+            mesh.position = {};
+            mesh.scale = DefaultMeshScale;
+            mesh.rotation = 0;
+        }
         }
         else
             m_backgroundTint.fill(DefaultTintPercent);
@@ -1407,6 +1428,24 @@ void Application::HandleCommand(UINT command)
             SetSelectedTint(dialog.rgbResult);
         else if (const auto error = CommDlgExtendedError(); error != 0)
             LogError(std::format("Could not open the color picker (0x{:08X}).", error).c_str());
+        return;
+    }
+    case RenameMesh:
+    {
+        if (m_sceneSelection == 0)
+            return;
+        wchar_t buffer[MaxMeshNameLength + 1]{};
+        GetWindowTextW(m_nameField, buffer, static_cast<int>(std::size(buffer)));
+        const std::wstring name(buffer);
+        if (!IsValidMeshName(name))
+        {
+            LogError("Invalid mesh name.");
+            return;
+        }
+        const auto previous = CurrentSceneEdit();
+        SelectedMesh().name = name;
+        RefreshSceneList();
+        RecordSceneEdit(previous);
         return;
     }
     case SetPlayerMesh:
@@ -1560,10 +1599,11 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         SetDCBrushColor(reinterpret_cast<HDC>(wParam), ConsoleBackground);
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
-    if ((message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORLISTBOX) && !HighContrastEnabled())
+    if ((message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORLISTBOX || message == WM_CTLCOLOREDIT) &&
+        !HighContrastEnabled())
     {
         const auto dc = reinterpret_cast<HDC>(wParam);
-        const bool list = message == WM_CTLCOLORLISTBOX;
+        const bool list = message != WM_CTLCOLORSTATIC;
         const bool logo = GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == LogoId;
         const auto background = list ? ConsoleBackground : EditorBackground;
         SetTextColor(dc, logo ? EditorAccent : EditorText);

@@ -10,6 +10,14 @@
 
 namespace Hiro
 {
+bool IsValidMeshName(const std::wstring& name)
+{
+    return name.size() <= MaxMeshNameLength && std::none_of(name.begin(), name.end(),
+        [](wchar_t c) { return c < L' ' || c == 127; }) &&
+        (name.empty() || WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+            name.data(), static_cast<int>(name.size()), nullptr, 0, nullptr, nullptr) > 0);
+}
+
 namespace
 {
 template<size_t Size>
@@ -72,6 +80,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view extraKey = "mesh=";
     constexpr std::string_view quadKey = "quad=";
     constexpr std::string_view tintListKey = "mesh_tints=";
+    constexpr std::string_view nameKey = "mesh_name=";
     constexpr std::string_view playerKey = "player_mesh=";
     constexpr std::string_view obstacleKey = "obstacle_mask=";
     constexpr std::string_view goalKey = "goal_mesh=";
@@ -83,6 +92,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     bool hasObstacles = false;
     bool hasGoal = false;
     std::string tintList;
+    std::array<std::wstring, MaxSceneMeshes> names;
     std::string line;
     while (std::getline(file, line))
     {
@@ -136,6 +146,27 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
                 return false;
             hasObstacles = true;
         }
+        else if (field.starts_with(nameKey))
+        {
+            const auto entry = field.substr(nameKey.size());
+            const auto comma = entry.find(',');
+            std::array<int, 1> index{};
+            if (comma == entry.npos || !ParseComponents(entry.substr(0, comma), index, 0,
+                    static_cast<int>(MaxSceneMeshes - 1)) || !names[index[0]].empty())
+                return false;
+            const auto utf8 = entry.substr(comma + 1);
+            if (utf8.empty() || utf8.size() > MaxMeshNameLength * 4)
+                return false;
+            auto& name = names[index[0]];
+            name.resize(MaxMeshNameLength);
+            const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                static_cast<int>(utf8.size()), name.data(), static_cast<int>(name.size()));
+            if (length == 0)
+                return false;
+            name.resize(length);
+            if (!IsValidMeshName(name))
+                return false;
+        }
         else if (field.starts_with(tintListKey) && tintList.empty() && field.size() > tintListKey.size())
             tintList = field.substr(tintListKey.size());
         else if ((field.starts_with(extraKey) || field.starts_with(quadKey)) &&
@@ -184,7 +215,16 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         }
     }
 
-    settings = loaded;
+    loaded.meshName = std::move(names[0]);
+    for (size_t index = 1; index < names.size(); ++index)
+    {
+        if (names[index].empty())
+            continue;
+        if (index > loaded.extraMeshes.size())
+            return false;
+        loaded.extraMeshes[index - 1].name = std::move(names[index]);
+    }
+    settings = std::move(loaded);
     return true;
 }
 
@@ -215,6 +255,26 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
         file << ',' << mesh.tint;
     file << "\nplayer_mesh=" << settings.playerMesh << "\nobstacle_mask=" << settings.obstacleMask
          << "\ngoal_mesh=" << settings.goalMesh << '\n';
+    // The first comma separates the mesh index from the UTF-8 name.
+    const auto writeName = [&](size_t index, const std::wstring& name)
+    {
+        if (name.empty())
+            return;
+        char utf8[MaxMeshNameLength * 4]{};
+        const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, name.data(),
+            static_cast<int>(name.size()), utf8, sizeof(utf8), nullptr, nullptr);
+        if (size <= 0)
+        {
+            file.setstate(std::ios::failbit);
+            return;
+        }
+        file << "mesh_name=" << index << ',';
+        file.write(utf8, size);
+        file << '\n';
+    };
+    writeName(0, settings.meshName);
+    for (size_t index = 0; index < settings.extraMeshes.size(); ++index)
+        writeName(index + 1, settings.extraMeshes[index].name);
     file.close();
     if (!file)
     {

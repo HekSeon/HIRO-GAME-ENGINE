@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <cstdint>
+#include <string>
 
 namespace Hiro
 {
@@ -15,6 +16,7 @@ inline constexpr int DefaultMeshScale = 100;
 inline constexpr int MaxMeshScale = 150;
 inline constexpr int MaxMeshRotation = 180;
 inline constexpr size_t MaxSceneMeshes = 32;
+inline constexpr int MaxMeshNameLength = 40;
 
 struct MeshSettings
 {
@@ -23,6 +25,7 @@ struct MeshSettings
     int rotation = 0;
     MeshShape shape = MeshShape::Triangle;
     COLORREF tint = RGB(255, 255, 255);
+    std::wstring name;
     bool operator==(const MeshSettings&) const = default;
 };
 
@@ -38,11 +41,13 @@ struct ProjectSettings
     size_t playerMesh = 0;
     std::uint32_t obstacleMask = 0;
     int goalMesh = -1;
+    std::wstring meshName;
     bool operator==(const ProjectSettings&) const = default;
 };
 
 bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings);
 bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting = true);
+bool IsValidMeshName(const std::wstring& name);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     const MeshSettings& primary,

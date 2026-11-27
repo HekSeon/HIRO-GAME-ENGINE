@@ -99,6 +99,8 @@ private:
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;
     HWND m_sceneList = nullptr;
+    HWND m_nameField = nullptr;
+    HWND m_renameButton = nullptr;
     HWND m_inspectorTitle = nullptr;
     HWND m_inspectorReset = nullptr;
     HWND m_inspectorTint = nullptr;
