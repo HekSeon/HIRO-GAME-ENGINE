@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(HIROEngine VERSION 0.5.9 LANGUAGES CXX)
+project(HIROEngine VERSION 0.5.10 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,7 +13,8 @@ endif()
 option(HIRO_ENABLE_CSHARP "Build and load the C# gameplay assembly" ON)
 option(HIRO_ENABLE_VULKAN "Build the Vulkan renderer" OFF)
 
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "Engine/src/*.cpp" "Game/Native/*.cpp")
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "Engine/src/*.cpp")
+file(GLOB_RECURSE NATIVE_GAME_SOURCES CONFIGURE_DEPENDS "Game/Native/*.cpp")
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS
     "Engine/src/*.h" "Engine/src/*.hpp" "Engine/include/*.h" "Game/Native/*.h" "Game/Native/*.hpp")
 file(GLOB_RECURSE SHADERS CONFIGURE_DEPENDS "Engine/shaders/*.hlsl")
@@ -36,11 +37,11 @@ configure_file(cmake/BasicShaderSource.h.in generated/BasicShaderSource.h @ONLY)
 
 add_executable(${PROJECT_NAME} WIN32 ${SOURCES} ${HEADERS} ${SHADERS})
 set(native_player
-    Engine/modules/NativePlayerExports.cpp
+    Engine/modules/NativePlayerExports.cpp ${NATIVE_GAME_SOURCES}
     SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cpp
     SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cpp)
 add_library(HiroNativePlayer MODULE ${native_player})
-target_include_directories(HiroNativePlayer PRIVATE SamplePlatformer/Assets)
+target_include_directories(HiroNativePlayer PRIVATE Engine/include Game/Native SamplePlatformer/Assets)
 add_dependencies(${PROJECT_NAME} HiroNativePlayer)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${native_player})
 add_library(HiroGameplay INTERFACE)

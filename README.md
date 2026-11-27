@@ -1,4 +1,4 @@
-# Hiro v0.5.9
+# Hiro v0.5.10
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
@@ -50,7 +50,7 @@ Hold **Shift** while dragging a mesh in the stopped editor viewport to move it a
 
 To set the 2D camera, add `camera=x,y,zoom` to a `.hiro` project. The center coordinates range from −100 to 100 in scene units, and zoom ranges from 50% to 200%. For example, `camera=25,0,150` centers the view to the right at 150% zoom. Existing projects default to `camera=0,0,100`.
 
-C++ gameplay code can include `<Hiro/Camera2D.h>` and adjust the camera in `Hiro::Game::UpdateCamera` in `Game/Native/BackgroundScript.h`. The callback receives the saved camera each frame. For example, set `camera.position = {25, 0};` and `camera.zoomPercent = 150;` to override the gameplay view. Rebuild Hiro to apply changes to the callback.
+C++ gameplay code can include `<Hiro/Camera2D.h>` and adjust the camera in `Hiro::Game::UpdateCamera` in `Game/Native/BackgroundScript.h`. The callback receives the saved camera each frame. For example, set `camera.position = {25, 0};` and `camera.zoomPercent = 150;` to override the gameplay view. Press Play to build and load changes to the callback.
 
 With C# enabled, `Hiro.Game.BackgroundScript.UpdateCamera` in `Game/Managed/BackgroundScript.cs` receives the camera after the C++ callback. Use its `ref Camera2D` argument to update `X`, `Y`, or `ZoomPercent` before rendering. Rebuild Hiro to load the updated assembly.
 

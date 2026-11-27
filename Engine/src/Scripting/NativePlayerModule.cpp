@@ -23,7 +23,10 @@ bool NativePlayerModule::Load(const std::filesystem::path& library)
     }
     const auto update = reinterpret_cast<UpdateFunction>(GetProcAddress(module, "HiroUpdatePlayerV1"));
     const auto goal = reinterpret_cast<GoalFunction>(GetProcAddress(module, "HiroOnGoalReachedV1"));
-    if (!update || !goal)
+    const auto background = reinterpret_cast<BackgroundFunction>(GetProcAddress(module, "HiroUpdateBackgroundV1"));
+    const auto camera = reinterpret_cast<CameraFunction>(GetProcAddress(module, "HiroUpdateCameraV1"));
+    const auto move = reinterpret_cast<MoveFunction>(GetProcAddress(module, "HiroMoveHorizontalV1"));
+    if (!update || !goal || !background || !camera || !move)
     {
         LogError("The native gameplay module is missing a required V1 entry point.");
         FreeLibrary(module);
@@ -36,7 +39,17 @@ bool NativePlayerModule::Load(const std::filesystem::path& library)
     m_module = module;
     m_update = update;
     m_goal = goal;
+    m_background = background;
+    m_camera = camera;
+    m_move = move;
     return true;
+}
+
+std::array<float, 4> NativePlayerModule::UpdateBackground(float elapsedSeconds) const
+{
+    std::array<float, 4> color{};
+    m_background(elapsedSeconds, &color);
+    return color;
 }
 
 void NativePlayerModule::OnGoalReached() const

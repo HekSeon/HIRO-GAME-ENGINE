@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <string_view>
 
-#include "BackgroundScript.h"
 #include "Player.h"
 #include "Scripting/NativePlayerModule.h"
 #include "Core/App/ProjectExport.h"
@@ -147,7 +146,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     const auto updateBackground = [&](float elapsedSeconds)
     {
-        auto color = Hiro::Game::UpdateBackground(elapsedSeconds);
+        auto color = nativePlayer.UpdateBackground(elapsedSeconds);
 #ifdef HIRO_ENABLE_CSHARP
         color[2] = managedGame.Update(elapsedSeconds);
 #endif
@@ -156,7 +155,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     const auto updateCamera = [&](Hiro::Camera2D camera, float elapsedSeconds)
     {
-        Hiro::Game::UpdateCamera(camera, elapsedSeconds);
+        nativePlayer.UpdateCamera(camera, elapsedSeconds);
 #ifdef HIRO_ENABLE_CSHARP
         managedGame.UpdateCamera(camera, elapsedSeconds);
 #endif
@@ -168,11 +167,11 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     const auto advanceMovement = [&](std::array<float, 2> offset, float horizontal, float vertical, float delta)
     {
-        offset[0] = Hiro::Game::MoveHorizontal(offset[0], horizontal, delta);
+        offset[0] = nativePlayer.MoveHorizontal(offset[0], horizontal, delta);
 #ifdef HIRO_ENABLE_CSHARP
         offset[1] = managedGame.MoveVertical(offset[1], vertical, delta);
 #else
-        offset[1] = Hiro::Game::MoveHorizontal(offset[1], vertical, delta);
+        offset[1] = nativePlayer.MoveHorizontal(offset[1], vertical, delta);
 #endif
         return offset;
     };
