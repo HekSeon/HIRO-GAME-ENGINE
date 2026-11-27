@@ -73,7 +73,7 @@ enum Command : UINT
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
-    ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected
+    ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -153,8 +153,9 @@ Application::~Application()
     m_renderer.reset();
     if (m_window)
         DestroyWindow(m_window);
-    if (m_assetIcons)
-        ImageList_Destroy(static_cast<HIMAGELIST>(m_assetIcons));
+    for (const HANDLE icons : m_assetIcons)
+        if (icons)
+            ImageList_Destroy(static_cast<HIMAGELIST>(icons));
 }
 
 bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
@@ -268,6 +269,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING, ToggleViewportSnap, L"&Snap to Grid");
     AppendMenuW(window, MF_STRING, ResetViewportCamera, L"Reset Camera View");
     AppendMenuW(window, MF_STRING, FrameSelected, L"&Frame Selected\tCtrl+F");
+    AppendMenuW(window, MF_STRING, ToggleAssetsList, L"Assets &List View");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
     if (!SetMenu(m_window, menu))
     {
@@ -459,6 +461,8 @@ void Application::LayoutEditor()
             ToolbarHeight + 3, 60, 22, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight + ViewportToolbarHeight, inspectorLeft - sceneWidth,
         (std::max)(1, contentHeight - ViewportToolbarHeight), SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_assetsListView)
+        ListView_SetColumnWidth(m_assets, 0, LVSCW_AUTOSIZE_USEHEADER);
     InvalidateRect(m_window, nullptr, TRUE);
 }
 
@@ -1004,7 +1008,7 @@ bool Application::CreateAssetsPanel()
     m_assetFolders = control(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
         10, 27, 100, ConsoleHeight - 34, AssetFolders);
     m_assets = control(WC_LISTVIEWW, nullptr, WS_TABSTOP | WS_BORDER | LVS_ICON | LVS_AUTOARRANGE |
-        LVS_SINGLESEL | LVS_SHAREIMAGELISTS, 116, 27, AssetsWidth - 126, ConsoleHeight - 34, AssetList);
+        LVS_SINGLESEL | LVS_SHAREIMAGELISTS | LVS_NOCOLUMNHEADER, 116, 27, AssetsWidth - 126, ConsoleHeight - 34, AssetList);
     if (!m_assetLocation || !add || !import || !m_assetUp || !m_assetSearch || !m_assetFolders || !m_assets)
     {
         LogError("Could not create the assets panel.");
@@ -1015,21 +1019,30 @@ bool Application::CreateAssetsPanel()
     ListView_SetBkColor(m_assets, ConsoleBackground);
     ListView_SetTextBkColor(m_assets, CLR_NONE);
     ListView_SetTextColor(m_assets, EditorText);
-    ListView_SetExtendedListViewStyle(m_assets, LVS_EX_DOUBLEBUFFER);
+    ListView_SetExtendedListViewStyle(m_assets, LVS_EX_DOUBLEBUFFER | LVS_EX_FULLROWSELECT);
     ListView_SetIconSpacing(m_assets, 92, 67);
-    const auto icons = ImageList_Create(32, 32, ILC_COLOR32 | ILC_MASK, 3, 0);
-    m_assetIcons = icons;
-    if (icons)
+    LVCOLUMNW nameColumn{};
+    nameColumn.mask = LVCF_WIDTH;
+    nameColumn.cx = AssetsWidth - 145;
+    if (ListView_InsertColumn(m_assets, 0, &nameColumn) < 0)
+        return false;
+    for (std::size_t index = 0; index < m_assetIcons.size(); ++index)
     {
+        const bool useSmallIcons = index == 1;
+        const int size = useSmallIcons ? 16 : 32;
+        const auto icons = ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 3, 0);
+        m_assetIcons[index] = icons;
+        if (!icons)
+            continue;
         for (const auto id : {SIID_FOLDER, SIID_DOCNOASSOC, SIID_DOCASSOC})
         {
             SHSTOCKICONINFO icon{sizeof(icon)};
-            const bool loaded = SUCCEEDED(SHGetStockIconInfo(id, SHGSI_ICON | SHGSI_LARGEICON, &icon));
+            const bool loaded = SUCCEEDED(SHGetStockIconInfo(id, SHGSI_ICON | (useSmallIcons ? SHGSI_SMALLICON : SHGSI_LARGEICON), &icon));
             ImageList_AddIcon(icons, loaded ? icon.hIcon : LoadIconW(nullptr, IDI_APPLICATION));
             if (loaded)
                 DestroyIcon(icon.hIcon);
         }
-        ListView_SetImageList(m_assets, icons, LVSIL_NORMAL);
+        ListView_SetImageList(m_assets, icons, useSmallIcons ? LVSIL_SMALL : LVSIL_NORMAL);
     }
     RefreshAssets();
     return true;
@@ -1177,6 +1190,7 @@ void Application::ShowAssetMenu(POINT point)
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scripts), L"New Script");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, RefreshAssetList, L"Refresh");
+    AppendMenuW(menu, MF_STRING, ToggleAssetsList, m_assetsListView ? L"Show Asset Cards" : L"Show Asset List");
     const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
         point.x, point.y, 0, m_window, nullptr);
     DestroyMenu(menu);
@@ -2326,6 +2340,20 @@ void Application::HandleCommand(UINT command)
     case RefreshAssetList:
         RefreshAssets();
         return;
+    case ToggleAssetsList:
+    {
+        const int selected = ListView_GetNextItem(m_assets, -1, LVNI_SELECTED);
+        if (ListView_SetView(m_assets, m_assetsListView ? LV_VIEW_ICON : LV_VIEW_DETAILS) < 0)
+            return;
+        m_assetsListView = !m_assetsListView;
+        if (m_assetsListView)
+            ListView_SetColumnWidth(m_assets, 0, LVSCW_AUTOSIZE_USEHEADER);
+        if (selected >= 0)
+            ListView_EnsureVisible(m_assets, selected, FALSE);
+        CheckMenuItem(GetMenu(m_window), ToggleAssetsList, MF_BYCOMMAND |
+            (m_assetsListView ? MF_CHECKED : MF_UNCHECKED));
+        return;
+    }
     case AssetUp:
         OpenAssetFolder(m_assetFolder.parent_path());
         return;

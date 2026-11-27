@@ -151,7 +151,8 @@ private:
     HWND m_assets = nullptr;
     HWND m_assetFolders = nullptr;
     HWND m_assetSearch = nullptr;
-    HANDLE m_assetIcons = nullptr;
+    std::array<HANDLE, 2> m_assetIcons{};
+    bool m_assetsListView = false;
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;
     HWND m_sceneList = nullptr;
