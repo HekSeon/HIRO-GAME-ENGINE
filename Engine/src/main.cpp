@@ -245,7 +245,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
                 Hiro::MeshShape::Triangle, options.project.meshTint},
             options.project.extraMeshes);
         for (size_t axis = 0; axis < movement.size(); ++axis)
-            frame.meshes.front().meshPosition[axis] += movement[axis];
+            frame.meshes[options.project.playerMesh].meshPosition[axis] += movement[axis];
         return renderer->Render(frame);
     };
 

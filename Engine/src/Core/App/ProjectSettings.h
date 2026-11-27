@@ -34,6 +34,7 @@ struct ProjectSettings
     int meshRotation = 0;
     std::vector<MeshSettings> extraMeshes;
     COLORREF meshTint = RGB(255, 255, 255);
+    size_t playerMesh = 0;
     bool operator==(const ProjectSettings&) const = default;
 };
 

@@ -39,7 +39,7 @@ enum Command : UINT
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
-    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet
+    OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -128,6 +128,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_backgroundTint = settings.backgroundTint;
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
     m_extraMeshes = settings.extraMeshes;
+    m_playerMesh = settings.playerMesh;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -258,7 +259,7 @@ bool Application::HasUnsavedChanges() const
     return m_savedSettings.graphicsApi != m_api || m_savedSettings.backgroundTint != m_backgroundTint ||
         m_savedSettings.meshPosition != m_primaryMesh.position || m_savedSettings.meshScale != m_primaryMesh.scale ||
         m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes ||
-        m_savedSettings.meshTint != m_primaryMesh.tint;
+        m_savedSettings.meshTint != m_primaryMesh.tint || m_savedSettings.playerMesh != m_playerMesh;
 }
 
 void Application::UpdateProjectTitle()
@@ -274,7 +275,7 @@ void Application::UpdateProjectTitle()
 bool Application::SaveCurrentProject()
 {
     const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale,
-        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint};
+        m_primaryMesh.rotation, m_extraMeshes, m_primaryMesh.tint, m_playerMesh};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -347,6 +348,7 @@ void Application::ChooseProject(ProjectDialog action)
             settings.meshRotation = m_primaryMesh.rotation;
             settings.extraMeshes = m_extraMeshes;
             settings.meshTint = m_primaryMesh.tint;
+            settings.playerMesh = m_playerMesh;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -383,6 +385,7 @@ void Application::ChooseProject(ProjectDialog action)
     m_backgroundTint = settings.backgroundTint;
     m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation, MeshShape::Triangle, settings.meshTint};
     m_extraMeshes = settings.extraMeshes;
+    m_playerMesh = settings.playerMesh;
     m_sceneSelection = 0;
     RefreshSceneList();
     ShowInspectorSelection();
@@ -707,7 +710,10 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 295, InspectorWidth - 20, 28, ResetInspector);
     m_inspectorTint = create(L"BUTTON", L"Color", BS_OWNERDRAW,
         inspectorLeft, panelTop + 330, InspectorWidth - 20, 28, OpenTintMenu);
-    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset || !m_inspectorTint)
+    m_inspectorPlayer = create(L"BUTTON", L"Set as Player", BS_OWNERDRAW,
+        inspectorLeft, panelTop + 365, InspectorWidth - 20, 28, SetPlayerMesh);
+    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
+        !m_inspectorTint || !m_inspectorPlayer)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
@@ -753,6 +759,10 @@ void Application::RefreshSceneList()
 
 void Application::ShowInspectorSelection()
 {
+    ShowWindow(m_inspectorPlayer, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
+    const bool playerSelected = m_sceneSelection == m_playerMesh + 1;
+    SetWindowTextW(m_inspectorPlayer, playerSelected ? L"Player Mesh" : L"Set as Player");
+    EnableWindow(m_inspectorPlayer, !playerSelected && m_playback == Playback::Stopped);
     ShowWindow(m_inspectorTint, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     if (m_sceneSelection != 0)
     {
@@ -813,7 +823,7 @@ void Application::ReadInspectorValues()
 
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
-    return {m_backgroundTint, m_primaryMesh, m_extraMeshes};
+    return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh};
 }
 
 void Application::UpdateEditMenu() const
@@ -846,6 +856,7 @@ void Application::RestoreSceneEdit(bool redo)
     m_backgroundTint = edit.tint;
     m_primaryMesh = edit.primary;
     m_extraMeshes = edit.extra;
+    m_playerMesh = edit.player;
     RefreshSceneList();
     ShowInspectorSelection();
     UpdateEditMenu();
@@ -1002,7 +1013,7 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     RefreshConsole();
     auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
-        frame.meshes.front().meshPosition[axis] += gameplayOffset[axis];
+        frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
     return m_renderer->Render(frame);
 }
 
@@ -1070,7 +1081,7 @@ void Application::HandleCommand(UINT command)
         if (m_playback != Playback::Playing)
         {
             if (m_playback == Playback::Stopped)
-                LogInfo("Play started. Use the arrow keys to move the first triangle.");
+                LogInfo("Play started. Use the arrow keys to move the player mesh.");
             m_playStarted = Clock::now();
             m_playback = Playback::Playing;
         }
@@ -1164,6 +1175,16 @@ void Application::HandleCommand(UINT command)
         RecordSceneEdit(previous);
         return;
     }
+    case SetPlayerMesh:
+    {
+        if (m_sceneSelection == 0 || m_playback != Playback::Stopped)
+            return;
+        const auto previous = CurrentSceneEdit();
+        m_playerMesh = m_sceneSelection - 1;
+        ShowInspectorSelection();
+        RecordSceneEdit(previous);
+        return;
+    }
     case AddTriangle:
     case AddQuad:
     case RemoveTriangle:
@@ -1179,6 +1200,11 @@ void Application::HandleCommand(UINT command)
         }
         else if (command == RemoveTriangle && m_sceneSelection > 1)
         {
+            const size_t removed = m_sceneSelection - 1;
+            if (m_playerMesh == removed)
+                m_playerMesh = 0;
+            else if (m_playerMesh > removed)
+                --m_playerMesh;
             m_extraMeshes.erase(m_extraMeshes.begin() + (m_sceneSelection - 2));
             --m_sceneSelection;
         }
@@ -1195,6 +1221,8 @@ void Application::HandleCommand(UINT command)
 
 void Application::UpdateTransport() const
 {
+    if (m_inspectorPlayer)
+        EnableWindow(m_inspectorPlayer, m_sceneSelection != m_playerMesh + 1 && m_playback == Playback::Stopped);
     EnableWindow(m_play, m_playback != Playback::Playing);
     EnableWindow(m_pause, m_playback == Playback::Playing);
     EnableWindow(m_stop, m_playback != Playback::Stopped);

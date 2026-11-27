@@ -68,10 +68,12 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view extraKey = "mesh=";
     constexpr std::string_view quadKey = "quad=";
     constexpr std::string_view tintListKey = "mesh_tints=";
+    constexpr std::string_view playerKey = "player_mesh=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
     bool hasRotation = false;
+    bool hasPlayer = false;
     std::string tintList;
     std::string line;
     while (std::getline(file, line))
@@ -101,6 +103,14 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.meshRotation = rotation[0];
             hasRotation = true;
         }
+        else if (!hasPlayer && field.starts_with(playerKey))
+        {
+            std::array<int, 1> player{};
+            if (!ParseComponents(field.substr(playerKey.size()), player, 0, static_cast<int>(MaxSceneMeshes - 1)))
+                return false;
+            loaded.playerMesh = static_cast<size_t>(player[0]);
+            hasPlayer = true;
+        }
         else if (field.starts_with(tintListKey) && tintList.empty() && field.size() > tintListKey.size())
             tintList = field.substr(tintListKey.size());
         else if ((field.starts_with(extraKey) || field.starts_with(quadKey)) &&
@@ -119,7 +129,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         else
             return false;
     }
-    if (!file.eof() || file.bad())
+    if (!file.eof() || file.bad() || loaded.playerMesh > loaded.extraMeshes.size())
         return false;
 
     // Colors are optional and follow draw order, including the original triangle.
@@ -167,7 +177,7 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     file << "mesh_tints=" << settings.meshTint;
     for (const auto& mesh : settings.extraMeshes)
         file << ',' << mesh.tint;
-    file << '\n';
+    file << "\nplayer_mesh=" << settings.playerMesh << '\n';
     file.close();
     if (!file)
     {
