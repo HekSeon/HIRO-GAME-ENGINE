@@ -14,9 +14,9 @@
 
 namespace
 {
-void __cdecl WriteManagedLog(Hiro::LogLevel level, const char* message)
+void __cdecl WriteManagedLog(int level, const char* message)
 {
-    Hiro::WriteLog(level, message);
+    Hiro::WriteLog(static_cast<Hiro::LogLevel>(level), message);
 }
 }
 
@@ -89,70 +89,29 @@ bool ManagedGame::Initialize()
     }
 
     const auto loadAssembly = reinterpret_cast<load_assembly_and_get_function_pointer_fn>(loaderAddress);
-    void* logAddress = nullptr;
-    status = loadAssembly(assembly.c_str(), L"Hiro.Engine.Log, Hiro.Game", L"InitializeFromNative",
-        UNMANAGEDCALLERSONLY_METHOD, nullptr, &logAddress);
-    if (status != 0 || !logAddress)
+    void* reloadAddress = nullptr;
+    status = loadAssembly(assembly.c_str(), L"Hiro.Engine.GameplayReload, Hiro.Game", L"Load",
+        UNMANAGEDCALLERSONLY_METHOD, nullptr, &reloadAddress);
+    if (status != 0 || !reloadAddress)
     {
-        Hiro::LogError(std::format("Could not bind the C# log sink (0x{:08X}).",
+        Hiro::LogError(std::format("Could not bind the C# reload bootstrap (0x{:08X}).",
             static_cast<unsigned int>(status)).c_str());
         return false;
     }
-    using LogCallback = void(__cdecl*)(Hiro::LogLevel, const char*);
-    using InitializeLog = void(__cdecl*)(LogCallback);
-    reinterpret_cast<InitializeLog>(logAddress)(WriteManagedLog);
+    m_reload = reinterpret_cast<ReloadFunction>(reloadAddress);
+    return Reload(assembly);
+}
 
-    void* updateAddress = nullptr;
-    status = loadAssembly(assembly.c_str(), L"Hiro.Game.BackgroundScript, Hiro.Game", L"Update",
-        UNMANAGEDCALLERSONLY_METHOD, nullptr, &updateAddress);
-    if (status != 0 || !updateAddress)
-    {
-        Hiro::LogError(std::format("Could not bind the C# Update method (0x{:08X}).",
-            static_cast<unsigned int>(status)).c_str());
+bool ManagedGame::Reload(const std::filesystem::path& assembly)
+{
+    void* entries[5]{};
+    if (!m_reload(assembly.c_str(), WriteManagedLog, entries))
         return false;
-    }
-
-    m_update = reinterpret_cast<UpdateFunction>(updateAddress);
-    void* moveAddress = nullptr;
-    status = loadAssembly(assembly.c_str(), L"Hiro.Game.BackgroundScript, Hiro.Game", L"MoveVertical",
-        UNMANAGEDCALLERSONLY_METHOD, nullptr, &moveAddress);
-    if (status != 0 || !moveAddress)
-    {
-        Hiro::LogError(std::format("Could not bind the C# MoveVertical method (0x{:08X}).",
-            static_cast<unsigned int>(status)).c_str());
-        return false;
-    }
-    m_moveVertical = reinterpret_cast<MoveFunction>(moveAddress);
-    void* cameraAddress = nullptr;
-    status = loadAssembly(assembly.c_str(), L"Hiro.Game.BackgroundScript, Hiro.Game", L"UpdateCameraFromNative",
-        UNMANAGEDCALLERSONLY_METHOD, nullptr, &cameraAddress);
-    if (status != 0 || !cameraAddress)
-    {
-        Hiro::LogError(std::format("Could not bind the C# camera hook (0x{:08X}).",
-            static_cast<unsigned int>(status)).c_str());
-        return false;
-    }
-    m_updateCamera = reinterpret_cast<CameraFunction>(cameraAddress);
-    void* playerAddress = nullptr;
-    status = loadAssembly(assembly.c_str(), L"Hiro.SamplePlatformer.Player, Hiro.Game", L"UpdateFromNative",
-        UNMANAGEDCALLERSONLY_METHOD, nullptr, &playerAddress);
-    if (status != 0 || !playerAddress)
-    {
-        Hiro::LogError(std::format("Could not bind the C# player controller (0x{:08X}).",
-            static_cast<unsigned int>(status)).c_str());
-        return false;
-    }
-    m_updatePlayer = reinterpret_cast<PlayerFunction>(playerAddress);
-    void* goalAddress = nullptr;
-    status = loadAssembly(assembly.c_str(), L"Hiro.SamplePlatformer.Goal, Hiro.Game", L"OnReachedFromNative",
-        UNMANAGEDCALLERSONLY_METHOD, nullptr, &goalAddress);
-    if (status != 0 || !goalAddress)
-    {
-        Hiro::LogError(std::format("Could not bind the C# goal handler (0x{:08X}).",
-            static_cast<unsigned int>(status)).c_str());
-        return false;
-    }
-    m_onGoalReached = reinterpret_cast<GoalFunction>(goalAddress);
+    m_update = reinterpret_cast<UpdateFunction>(entries[0]);
+    m_moveVertical = reinterpret_cast<MoveFunction>(entries[1]);
+    m_updateCamera = reinterpret_cast<CameraFunction>(entries[2]);
+    m_updatePlayer = reinterpret_cast<PlayerFunction>(entries[3]);
+    m_onGoalReached = reinterpret_cast<GoalFunction>(entries[4]);
     return true;
 }
 

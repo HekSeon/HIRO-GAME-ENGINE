@@ -272,7 +272,11 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     if (options.editor)
     {
         Hiro::Application editor;
-        if (!editor.Initialize(instance, options.projectPath, options.project, nativePlayer))
+        ManagedGame* managedPreview = nullptr;
+#ifdef HIRO_ENABLE_CSHARP
+        managedPreview = &managedGame;
+#endif
+        if (!editor.Initialize(instance, options.projectPath, options.project, nativePlayer, managedPreview))
             return 1;
 
         if (options.renderSmokeTest)

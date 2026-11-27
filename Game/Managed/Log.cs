@@ -17,8 +17,11 @@ public static class Log
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static void InitializeFromNative(IntPtr callback)
     {
-        write = Marshal.GetDelegateForFunctionPointer<NativeWrite>(callback);
+        InitializeSink(callback);
     }
+
+    internal static void InitializeSink(IntPtr callback) =>
+        write = Marshal.GetDelegateForFunctionPointer<NativeWrite>(callback);
 
     public static void Info(string message) => Write(Level.Info, message);
     public static void Warning(string message) => Write(Level.Warning, message);

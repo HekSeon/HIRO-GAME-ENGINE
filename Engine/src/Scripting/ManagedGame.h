@@ -2,12 +2,14 @@
 
 #include <Hiro/Camera2D.h>
 #include <cstdint>
+#include <filesystem>
 #include "Player.h"
 
 class ManagedGame
 {
 public:
     bool Initialize();
+    bool Reload(const std::filesystem::path& assembly);
     void OnGoalReached() const { m_onGoalReached(); }
     Hiro::SamplePlatformer::PlayerStep UpdatePlayer(float horizontal, float jumpSpeed, float deltaSeconds,
         float speedMultiplier, float verticalSpeed) const
@@ -22,6 +24,9 @@ public:
     }
 
 private:
+    using LogCallback = void(__cdecl*)(int, const char*);
+    using ReloadFunction = int(__cdecl*)(const wchar_t*, LogCallback, void**);
+    ReloadFunction m_reload = nullptr;
     using UpdateFunction = float(__cdecl*)(float elapsedSeconds);
     UpdateFunction m_update = nullptr;
     using MoveFunction = float(__cdecl*)(float, float, float);

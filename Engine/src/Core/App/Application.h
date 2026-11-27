@@ -2,6 +2,8 @@
 
 #include "ProjectSettings.h"
 
+class ManagedGame;
+
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -16,7 +18,7 @@ public:
     ~Application();
 
     bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
-        const ProjectSettings& settings, NativePlayerModule& nativePlayer);
+        const ProjectSettings& settings, NativePlayerModule& nativePlayer, ManagedGame* managedGame);
     void Show(int showCommand) const;
     void StartReloadedPreview();
     bool TranslateShortcut(MSG& message);
@@ -71,7 +73,7 @@ private:
     bool SaveCurrentProject();
     void RunSavedProject();
     bool PrepareEditorPlay();
-    bool LaunchSavedProject(const std::filesystem::path& executable, bool editorPreview = false);
+    bool LaunchSavedProject(const std::filesystem::path& executable);
     void ExportSavedProject();
     bool ChooseSavedVersion(const wchar_t* title);
     bool ConfirmProjectChange();
@@ -113,6 +115,8 @@ private:
     HWND m_window = nullptr;
     bool m_skipPreviewBuild = false;
     NativePlayerModule* m_nativePlayer = nullptr;
+    ManagedGame* m_managedGame = nullptr;
+    std::string m_loadedManagedFingerprint;
     std::string m_loadedPreviewFingerprint;
     HACCEL m_shortcuts = nullptr;
     bool m_titleDirty = false;
