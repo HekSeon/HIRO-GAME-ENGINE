@@ -45,7 +45,7 @@ enum Command : UINT
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
-    RunProject, SelectOpenGL
+    RunProject, SelectOpenGL, SelectVulkan
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -187,6 +187,9 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
     AppendMenuW(graphics, MF_STRING, SelectDx12, L"DirectX 12");
     AppendMenuW(graphics, MF_STRING, SelectOpenGL, L"OpenGL");
+#ifdef HIRO_ENABLE_VULKAN
+    AppendMenuW(graphics, MF_STRING, SelectVulkan, L"Vulkan (Presentation Preview)");
+#endif
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
@@ -1031,9 +1034,11 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
     m_api = api;
     LayoutEditor();
     ShowWindow(m_viewport, SW_SHOW);
-    const UINT selected = api == GraphicsApi::OpenGL ? 2 : api == GraphicsApi::Direct3D12 ? 1 : 0;
-    CheckMenuRadioItem(m_graphicsMenu, 0, 2, selected, MF_BYPOSITION);
-    LogInfo(api == GraphicsApi::OpenGL ? "Editor viewport uses OpenGL." :
+    const UINT selected = api == GraphicsApi::Vulkan ? 3 : api == GraphicsApi::OpenGL ? 2 :
+        api == GraphicsApi::Direct3D12 ? 1 : 0;
+    CheckMenuRadioItem(m_graphicsMenu, 0, GetMenuItemCount(m_graphicsMenu) - 1, selected, MF_BYPOSITION);
+    LogInfo(api == GraphicsApi::Vulkan ? "Editor viewport uses the Vulkan presentation preview." :
+        api == GraphicsApi::OpenGL ? "Editor viewport uses OpenGL." :
         api == GraphicsApi::Direct3D11 ? "Editor viewport uses DirectX 11." : "Editor viewport uses DirectX 12.");
     return true;
 }
@@ -1289,7 +1294,8 @@ void Application::HandleCommand(UINT command)
     case SelectDx11:
     case SelectDx12:
     case SelectOpenGL:
-        if (!SelectGraphicsApi(command == SelectOpenGL ? GraphicsApi::OpenGL :
+    case SelectVulkan:
+        if (!SelectGraphicsApi(command == SelectVulkan ? GraphicsApi::Vulkan : command == SelectOpenGL ? GraphicsApi::OpenGL :
                 command == SelectDx11 ? GraphicsApi::Direct3D11 : GraphicsApi::Direct3D12))
             LogError("Could not change the editor graphics API.");
         return;

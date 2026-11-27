@@ -4,6 +4,9 @@
 #include "Core/Log.h"
 #include "D3D12Renderer.h"
 #include "OpenGLRenderer.h"
+#ifdef HIRO_ENABLE_VULKAN
+#include "VulkanRenderer.h"
+#endif
 #include "Graphics/D3D11Device.h"
 #include "Graphics/Swapchain/SwapChain.h"
 
@@ -134,6 +137,13 @@ std::unique_ptr<RenderBackend> CreateRenderer(GraphicsApi api, HWND window)
         break;
     case GraphicsApi::OpenGL:
         renderer = std::make_unique<OpenGLRenderer>();
+        break;
+    case GraphicsApi::Vulkan:
+#ifdef HIRO_ENABLE_VULKAN
+        renderer = std::make_unique<VulkanRenderer>();
+#else
+        LogError("This build has Vulkan disabled. Configure with HIRO_ENABLE_VULKAN=ON.");
+#endif
         break;
     }
 

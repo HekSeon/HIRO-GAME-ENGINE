@@ -11,6 +11,7 @@ if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(HIRO_ENABLE_CSHARP "Build and load the C# gameplay assembly" ON)
+option(HIRO_ENABLE_VULKAN "Build the experimental Vulkan presentation backend" OFF)
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "Engine/src/*.cpp" "Game/Native/*.cpp")
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS
@@ -21,6 +22,9 @@ file(GLOB_RECURSE SHADERS CONFIGURE_DEPENDS "Engine/shaders/*.hlsl")
 set_source_files_properties(${SHADERS} PROPERTIES HEADER_FILE_ONLY TRUE)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${SOURCES} ${HEADERS} ${SHADERS})
 list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Engine/src/Scripting/ManagedGame.cpp")
+if(NOT HIRO_ENABLE_VULKAN)
+    list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Engine/src/Renderer/VulkanRenderer.cpp")
+endif()
 
 # Embed the shared HLSL so editor and standalone launches work from any directory.
 set(BASIC_VS "${CMAKE_CURRENT_SOURCE_DIR}/Engine/shaders/basic_vs.hlsl")
@@ -36,6 +40,11 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:D
 
 # Both Direct3D backends use DXGI for their swap chains.
 target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler opengl32 shell32 comctl32 comdlg32)
+if(HIRO_ENABLE_VULKAN)
+    find_package(Vulkan REQUIRED)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE HIRO_ENABLE_VULKAN VK_USE_PLATFORM_WIN32_KHR)
+    target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Vulkan)
+endif()
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"

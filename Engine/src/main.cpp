@@ -62,6 +62,8 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
             options.project.graphicsApi = GraphicsApi::Direct3D12;
         else if (argument == L"--opengl")
             options.project.graphicsApi = GraphicsApi::OpenGL;
+        else if (argument == L"--vulkan")
+            options.project.graphicsApi = GraphicsApi::Vulkan;
         else if (argument == L"--editor")
             options.editor = true;
         else if (argument == L"--script-smoke-test")
@@ -245,7 +247,8 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
     const bool useDirect3D12 = options.project.graphicsApi == GraphicsApi::Direct3D12;
     const bool useOpenGL = options.project.graphicsApi == GraphicsApi::OpenGL;
-    const wchar_t* title = useOpenGL ? L"HIRO Engine | OpenGL" :
+    const bool useVulkan = options.project.graphicsApi == GraphicsApi::Vulkan;
+    const wchar_t* title = useVulkan ? L"HIRO Engine | Vulkan" : useOpenGL ? L"HIRO Engine | OpenGL" :
         useDirect3D12 ? L"HIRO Engine | DirectX 12" : L"HIRO Engine | DirectX 11";
     const HWND window = CreateWindowExW(0, WindowClass, title,
         WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
@@ -259,13 +262,13 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     auto renderer = Hiro::CreateRenderer(options.project.graphicsApi, window);
     if (!renderer)
     {
-        Hiro::LogError(useOpenGL ? "Could not initialize OpenGL." :
+        Hiro::LogError(useVulkan ? "Could not initialize Vulkan." : useOpenGL ? "Could not initialize OpenGL." :
             useDirect3D12 ? "Could not initialize DirectX 12." : "Could not initialize DirectX 11.");
         DestroyWindow(window);
         return 1;
     }
 
-    Hiro::LogInfo(useOpenGL ? "OpenGL renderer ready." :
+    Hiro::LogInfo(useVulkan ? "Vulkan presentation preview ready." : useOpenGL ? "OpenGL renderer ready." :
         useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
 
     const Hiro::MeshSettings primary{options.project.meshPosition, options.project.meshScale,
@@ -348,7 +351,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     LocalFree(arguments);
     if (!validOptions)
     {
-        Hiro::LogInfo("Usage: HIROEngine [--editor] [--project <file.hiro>] [--dx11 | --dx12 | --opengl]");
+        Hiro::LogInfo("Usage: HIROEngine [--editor] [--project <file.hiro>] [--dx11 | --dx12 | --opengl | --vulkan]");
         return 1;
     }
 

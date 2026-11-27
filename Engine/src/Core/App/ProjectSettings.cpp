@@ -59,6 +59,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         loaded.graphicsApi = GraphicsApi::Direct3D12;
     else if (renderer == "renderer=opengl")
         loaded.graphicsApi = GraphicsApi::OpenGL;
+    else if (renderer == "renderer=vulkan")
+        loaded.graphicsApi = GraphicsApi::Vulkan;
     else
         return false;
 
@@ -197,7 +199,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
     }
 
     std::ofstream file{std::filesystem::path(tempPath)};
-    const char* renderer = settings.graphicsApi == GraphicsApi::OpenGL ? "opengl" :
+    const char* renderer = settings.graphicsApi == GraphicsApi::Vulkan ? "vulkan" :
+        settings.graphicsApi == GraphicsApi::OpenGL ? "opengl" :
         settings.graphicsApi == GraphicsApi::Direct3D12 ? "dx12" : "dx11";
     file << "hiro=1\nrenderer=" << renderer
          << "\nbackground_tint=" << settings.backgroundTint[0] << ',' << settings.backgroundTint[1]
