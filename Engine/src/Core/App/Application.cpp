@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <fstream>
 
 #pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -62,7 +63,7 @@ enum Command : UINT
     SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
-    PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey, BuildPreview
+    PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -137,8 +138,6 @@ void DrawConsoleLine(const DRAWITEMSTRUCT& item)
 
 Application::~Application()
 {
-    if (m_builtGame)
-        CloseHandle(m_builtGame);
     if (m_shortcuts)
         DestroyAcceleratorTable(m_shortcuts);
     m_renderer.reset();
@@ -220,7 +219,6 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(file, MF_STRING, SaveProjectAs, L"Save Project &As...\tCtrl+Shift+S");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, RunProject, L"&Run Project\tF6");
-    AppendMenuW(file, MF_STRING, BuildPreview, L"Build && Play\tF7");
     AppendMenuW(file, MF_STRING, ExportProject, L"E&xport Game");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
@@ -275,8 +273,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         {FVIRTKEY | FCONTROL, 'Z', UndoScene},
         {FVIRTKEY | FCONTROL, 'Y', RedoScene},
         {FVIRTKEY | FCONTROL, 'D', DuplicateMesh},
-        {FVIRTKEY, VK_F6, RunProject},
-        {FVIRTKEY, VK_F7, BuildPreview}
+        {FVIRTKEY, VK_F6, RunProject}
     };
     m_shortcuts = CreateAcceleratorTableW(shortcuts, static_cast<int>(std::size(shortcuts)));
     if (!m_shortcuts)
@@ -535,7 +532,6 @@ void Application::UpdateProjectControls()
     UpdateProjectTitle();
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_fileMenu, RunProject, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
-    EnableMenuItem(m_fileMenu, BuildPreview, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_fileMenu, ExportProject, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableWindow(GetDlgItem(m_window, RefreshAssetList), hasProject);
     EnableWindow(GetDlgItem(m_window, NewScriptMenu), hasProject);
@@ -605,10 +601,11 @@ void Application::RunSavedProject()
         LaunchSavedProject(*executable);
 }
 
-void Application::LaunchSavedProject(const std::filesystem::path& executable, HANDLE* running)
+bool Application::LaunchSavedProject(const std::filesystem::path& executable, bool editorPreview)
 {
     // Pass the executable separately and quote paths so spaces survive Win32 argument parsing.
-    auto commandLine = std::format(L"\"{}\" --project \"{}\"", executable.native(), m_projectPath.native());
+    auto commandLine = std::format(L"\"{}\" --project \"{}\"{}", executable.native(), m_projectPath.native(),
+        editorPreview ? L" --editor --play-on-start" : L"");
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -618,14 +615,11 @@ void Application::LaunchSavedProject(const std::filesystem::path& executable, HA
         LogWin32Error("Start game process", GetLastError());
         MessageBoxW(m_window, L"Could not start the game. See the console for details.",
             L"Hiro", MB_OK | MB_ICONERROR);
-        return;
+        return false;
     }
     CloseHandle(process.hThread);
-    if (running)
-        *running = process.hProcess;
-    else
-        CloseHandle(process.hProcess);
-    LogInfo("Game launched in a separate window.");
+    CloseHandle(process.hProcess);
+    return true;
 }
 
 namespace
@@ -643,27 +637,14 @@ HRESULT CALLBACK BuildProgress(HWND window, UINT notification, WPARAM button, LP
 }
 }
 
-void Application::BuildAndPlay()
+bool Application::PrepareEditorPlay()
 {
-    if (m_builtGame && WaitForSingleObject(m_builtGame, 0) == WAIT_TIMEOUT)
-    {
-        MessageBoxW(m_window, L"Close the previous Build & Play game first.", L"Hiro", MB_OK);
-        return;
-    }
-    if (m_builtGame)
-    {
-        CloseHandle(m_builtGame);
-        m_builtGame = nullptr;
-    }
-    if (!ChooseSavedVersion(L"Build & Play"))
-        return;
+    if (m_skipPreviewBuild || m_projectPath.empty())
+        return true;
     const std::filesystem::path source(HIRO_SOURCE_DIR);
     const auto script = source / L"cmake/BuildPreview.cmake";
     if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES)
-    {
-        MessageBoxW(m_window, L"Build & Play requires the original Hiro source workspace.", L"Hiro", MB_OK | MB_ICONERROR);
-        return;
-    }
+        return true;
 #ifdef HIRO_ENABLE_CSHARP
     constexpr auto csharp = L"ON";
 #else
@@ -683,7 +664,7 @@ void Application::BuildAndPlay()
             nullptr, source.c_str(), &startup, &process))
     {
         LogWin32Error("Start preview build", GetLastError());
-        return;
+        return false;
     }
     CloseHandle(process.hThread);
     if (WaitForSingleObject(process.hProcess, 180) == WAIT_TIMEOUT)
@@ -705,12 +686,45 @@ void Application::BuildAndPlay()
     if (result != 0)
     {
         const auto log = output / L"build.log";
-        LogError("Build & Play failed. Preview was not started.");
+        LogError("Gameplay build failed. Preview was not started.");
         const auto message = std::format(L"Preview build failed. See the build log:\n{}", log.native());
         MessageBoxW(m_window, message.c_str(), L"Hiro", MB_OK | MB_ICONERROR);
-        return;
+        return false;
     }
-    LaunchSavedProject(output / L"bin/HIROEngine.exe", &m_builtGame);
+    const auto readFingerprint = [](const std::filesystem::path& path)
+    {
+        std::ifstream file(path);
+        std::string value;
+        file >> value;
+        return value;
+    };
+    const auto stamp = output / L"source.sha256";
+    const auto fingerprint = readFingerprint(stamp);
+    const auto executable = CurrentExecutable();
+    if (executable && !fingerprint.empty() && fingerprint == readFingerprint(executable->parent_path() / L"source.sha256"))
+        return true;
+
+    if (HasUnsavedChanges() &&
+        (MessageBoxW(m_window, L"Save the project before reopening the editor with the updated code?",
+            L"Hiro", MB_OKCANCEL | MB_ICONQUESTION) != IDOK || !SaveCurrentProject()))
+        return false;
+
+    // Keep the build output writable while the replacement editor uses these binaries.
+    const auto runtime = output / L"sessions" / std::format(L"{}-{}", GetCurrentProcessId(), GetTickCount64());
+    std::error_code error;
+    std::filesystem::create_directories(runtime, error);
+    if (!error)
+        std::filesystem::copy(output / L"bin", runtime, std::filesystem::copy_options::recursive, error);
+    if (!error)
+        std::filesystem::copy_file(stamp, runtime / L"source.sha256", error);
+    if (error)
+    {
+        LogError("Could not prepare the rebuilt editor. Preview was not started.");
+        return false;
+    }
+    if (LaunchSavedProject(runtime / L"HIROEngine.exe", true))
+        PostQuitMessage(0);
+    return false;
 }
 
 void Application::ExportSavedProject()
@@ -1872,6 +1886,13 @@ void Application::Show(int showCommand) const
     ShowWindow(m_window, showCommand);
 }
 
+void Application::StartReloadedPreview()
+{
+    m_skipPreviewBuild = true;
+    HandleCommand(Play);
+    m_skipPreviewBuild = false;
+}
+
 bool Application::TranslateShortcut(MSG& message)
 {
     if (m_keyCapture >= 0 && (message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN))
@@ -1977,6 +1998,7 @@ bool Application::HasReachedGoal(const std::array<float, 2>& offset) const
 }
 bool Application::TestPreviewControls()
 {
+    m_skipPreviewBuild = true;
     LogWarning("Editor warning smoke test.");
     LogError("Editor console smoke test.");
     RefreshConsole();
@@ -2058,6 +2080,8 @@ void Application::HandleCommand(UINT command)
         if (m_playback != Playback::Playing)
         {
             ReadPlayerFields();
+            if (m_playback == Playback::Stopped && !PrepareEditorPlay())
+                return;
             if (m_playback == Playback::Stopped)
                 LogInfo(IsPlatformer() ? "Play started. Movement and jump use the Player Inspector bindings." :
                     "Play started. Use the arrow keys to move the player mesh.");
@@ -2119,9 +2143,6 @@ void Application::HandleCommand(UINT command)
         return;
     case RunProject:
         RunSavedProject();
-        return;
-    case BuildPreview:
-        BuildAndPlay();
         return;
     case ExportProject:
         ExportSavedProject();

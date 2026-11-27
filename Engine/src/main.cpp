@@ -30,6 +30,7 @@ struct LaunchOptions
     Hiro::ProjectSettings project;
     std::filesystem::path projectPath;
     bool editor = false;
+    bool playOnStart = false;
     bool scriptSmokeTest = false;
     bool renderSmokeTest = false;
 };
@@ -68,6 +69,8 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
             options.project.graphicsApi = GraphicsApi::Vulkan;
         else if (argument == L"--editor")
             options.editor = true;
+        else if (argument == L"--play-on-start")
+            options.playOnStart = true;
         else if (argument == L"--script-smoke-test")
             options.scriptSmokeTest = true;
         else if (argument == L"--render-smoke-test")
@@ -271,6 +274,8 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         }
 
         editor.Show(showCommand);
+        if (options.playOnStart)
+            editor.StartReloadedPreview();
         return RunFrames([&] { return editor.IsEditorMinimized(); },
             [&]
             {

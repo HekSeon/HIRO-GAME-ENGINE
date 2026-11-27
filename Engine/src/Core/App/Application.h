@@ -17,6 +17,7 @@ public:
     bool Initialize(HINSTANCE instance, const std::filesystem::path& projectPath,
         const ProjectSettings& settings);
     void Show(int showCommand) const;
+    void StartReloadedPreview();
     bool TranslateShortcut(MSG& message);
     bool IsEditorMinimized() const;
     float ElapsedSeconds() const;
@@ -68,8 +69,8 @@ private:
     void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
     void RunSavedProject();
-    void BuildAndPlay();
-    void LaunchSavedProject(const std::filesystem::path& executable, HANDLE* running = nullptr);
+    bool PrepareEditorPlay();
+    bool LaunchSavedProject(const std::filesystem::path& executable, bool editorPreview = false);
     void ExportSavedProject();
     bool ChooseSavedVersion(const wchar_t* title);
     bool ConfirmProjectChange();
@@ -109,7 +110,7 @@ private:
     bool HandlePanelResize(UINT message, LPARAM lParam);
 
     HWND m_window = nullptr;
-    HANDLE m_builtGame = nullptr;
+    bool m_skipPreviewBuild = false;
     HACCEL m_shortcuts = nullptr;
     bool m_titleDirty = false;
     HWND m_viewport = nullptr;
