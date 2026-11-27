@@ -1,7 +1,9 @@
 #include "VulkanRenderer.h"
+#include "BasicShaders.h"
 #include "Core/Log.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 
 namespace Hiro
@@ -23,6 +25,9 @@ VulkanRenderer::~VulkanRenderer()
     {
         vkDeviceWaitIdle(m_device);
         DestroySwapChain();
+        vkDestroyPipelineLayout(m_device, m_layout, nullptr);
+        vkDestroyBuffer(m_device, m_vertices, nullptr);
+        vkFreeMemory(m_device, m_vertexMemory, nullptr);
         vkDestroyFence(m_device, m_fence, nullptr);
         vkDestroySemaphore(m_device, m_acquired, nullptr);
         vkDestroyCommandPool(m_device, m_pool, nullptr);
@@ -52,7 +57,7 @@ bool VulkanRenderer::Initialize(HWND window)
     surface.hinstance = GetModuleHandleW(nullptr);
     surface.hwnd = window;
     if (!CheckVulkan("vkCreateWin32SurfaceKHR", vkCreateWin32SurfaceKHR(m_instance, &surface, nullptr, &m_surface)) ||
-        !CreateDevice() || !CreateCommands())
+        !CreateDevice() || !CreateCommands() || !CreateGeometry())
         return false;
 
     RECT client{};
@@ -125,8 +130,202 @@ bool VulkanRenderer::CreateCommands()
         CheckVulkan("vkCreateFence", vkCreateFence(m_device, &fence, nullptr, &m_fence));
 }
 
+namespace
+{
+constexpr std::uint32_t VertexCode[] =
+#include "preview.vert.inc"
+;
+constexpr std::uint32_t FragmentCode[] =
+#include "preview.frag.inc"
+;
+
+constexpr std::uint32_t DrawPropertyBytes = 8 * sizeof(float);
+}
+
+bool VulkanRenderer::CreateGeometry()
+{
+    VkBufferCreateInfo buffer{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    buffer.size = sizeof(PreviewVertices);
+    buffer.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    buffer.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!CheckVulkan("vkCreateBuffer (preview vertices)", vkCreateBuffer(m_device, &buffer, nullptr, &m_vertices)))
+        return false;
+
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(m_device, m_vertices, &requirements);
+    VkPhysicalDeviceMemoryProperties properties{};
+    vkGetPhysicalDeviceMemoryProperties(m_adapter, &properties);
+    constexpr auto flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    std::uint32_t type = 0;
+    while (type < properties.memoryTypeCount &&
+        (!(requirements.memoryTypeBits & (1u << type)) || (properties.memoryTypes[type].propertyFlags & flags) != flags))
+        ++type;
+    if (type == properties.memoryTypeCount)
+    {
+        LogError("Vulkan device has no coherent upload memory for preview geometry.");
+        return false;
+    }
+
+    VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = type;
+    void* mapped = nullptr;
+    if (!CheckVulkan("vkAllocateMemory (preview vertices)", vkAllocateMemory(m_device, &allocation, nullptr, &m_vertexMemory)) ||
+        !CheckVulkan("vkBindBufferMemory", vkBindBufferMemory(m_device, m_vertices, m_vertexMemory, 0)) ||
+        !CheckVulkan("vkMapMemory", vkMapMemory(m_device, m_vertexMemory, 0, sizeof(PreviewVertices), 0, &mapped)))
+        return false;
+    std::memcpy(mapped, PreviewVertices, sizeof(PreviewVertices));
+    vkUnmapMemory(m_device, m_vertexMemory);
+
+    const VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT, 0, DrawPropertyBytes};
+    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    layout.pushConstantRangeCount = 1;
+    layout.pPushConstantRanges = &push;
+    return CheckVulkan("vkCreatePipelineLayout", vkCreatePipelineLayout(m_device, &layout, nullptr, &m_layout));
+}
+
+bool VulkanRenderer::CreatePipeline(VkFormat format)
+{
+    VkAttachmentDescription color{};
+    color.format = format;
+    color.samples = VK_SAMPLE_COUNT_1_BIT;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    color.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    color.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    color.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+
+    const VkAttachmentReference target{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &target;
+    VkSubpassDependency dependency{};
+    dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependency.dstSubpass = 0;
+    dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    VkRenderPassCreateInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    pass.attachmentCount = 1;
+    pass.pAttachments = &color;
+    pass.subpassCount = 1;
+    pass.pSubpasses = &subpass;
+    pass.dependencyCount = 1;
+    pass.pDependencies = &dependency;
+    if (!CheckVulkan("vkCreateRenderPass", vkCreateRenderPass(m_device, &pass, nullptr, &m_renderPass)))
+        return false;
+
+    const auto createShader = [this](const std::uint32_t* words, size_t size, VkShaderModule& module)
+    {
+        VkShaderModuleCreateInfo code{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        code.codeSize = size;
+        code.pCode = words;
+        return CheckVulkan("vkCreateShaderModule", vkCreateShaderModule(m_device, &code, nullptr, &module));
+    };
+    VkShaderModule vertex = VK_NULL_HANDLE;
+    VkShaderModule fragment = VK_NULL_HANDLE;
+    if (!createShader(VertexCode, sizeof(VertexCode), vertex) || !createShader(FragmentCode, sizeof(FragmentCode), fragment))
+    {
+        vkDestroyShaderModule(m_device, vertex, nullptr);
+        return false;
+    }
+    const VkPipelineShaderStageCreateInfo stages[]{
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vertex, "main"},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main"}
+    };
+    const VkVertexInputBindingDescription binding{0, sizeof(PreviewVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    const VkVertexInputAttributeDescription attributes[]{
+        {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(PreviewVertex, position)},
+        {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(PreviewVertex, color)}
+    };
+    VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    input.vertexBindingDescriptionCount = 1;
+    input.pVertexBindingDescriptions = &binding;
+    input.vertexAttributeDescriptionCount = static_cast<std::uint32_t>(std::size(attributes));
+    input.pVertexAttributeDescriptions = attributes;
+    VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    viewport.viewportCount = 1;
+    viewport.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo samples{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState blendTarget{};
+    blendTarget.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    blend.attachmentCount = 1;
+    blend.pAttachments = &blendTarget;
+    const VkDynamicState states[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dynamic.dynamicStateCount = static_cast<std::uint32_t>(std::size(states));
+    dynamic.pDynamicStates = states;
+
+    VkGraphicsPipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    pipeline.stageCount = static_cast<std::uint32_t>(std::size(stages));
+    pipeline.pStages = stages;
+    pipeline.pVertexInputState = &input;
+    pipeline.pInputAssemblyState = &assembly;
+    pipeline.pViewportState = &viewport;
+    pipeline.pRasterizationState = &raster;
+    pipeline.pMultisampleState = &samples;
+    pipeline.pColorBlendState = &blend;
+    pipeline.pDynamicState = &dynamic;
+    pipeline.layout = m_layout;
+    pipeline.renderPass = m_renderPass;
+    const auto result = vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &m_pipeline);
+    vkDestroyShaderModule(m_device, fragment, nullptr);
+    vkDestroyShaderModule(m_device, vertex, nullptr);
+    return CheckVulkan("vkCreateGraphicsPipelines", result);
+}
+
+bool VulkanRenderer::CreateTargets(VkFormat format, VkExtent2D extent)
+{
+    m_extent = extent;
+    m_views.resize(m_images.size());
+    m_targets.resize(m_images.size());
+    for (size_t index = 0; index < m_images.size(); ++index)
+    {
+        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = m_images[index];
+        view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view.format = format;
+        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        if (!CheckVulkan("vkCreateImageView", vkCreateImageView(m_device, &view, nullptr, &m_views[index])))
+            return false;
+
+        VkFramebufferCreateInfo framebuffer{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        framebuffer.renderPass = m_renderPass;
+        framebuffer.attachmentCount = 1;
+        framebuffer.pAttachments = &m_views[index];
+        framebuffer.width = extent.width;
+        framebuffer.height = extent.height;
+        framebuffer.layers = 1;
+        if (!CheckVulkan("vkCreateFramebuffer", vkCreateFramebuffer(m_device, &framebuffer, nullptr, &m_targets[index])))
+            return false;
+    }
+    return true;
+}
+
 void VulkanRenderer::DestroySwapChain()
 {
+    for (const auto target : m_targets)
+        vkDestroyFramebuffer(m_device, target, nullptr);
+    m_targets.clear();
+    for (const auto view : m_views)
+        vkDestroyImageView(m_device, view, nullptr);
+    m_views.clear();
+    vkDestroyPipeline(m_device, m_pipeline, nullptr);
+    m_pipeline = VK_NULL_HANDLE;
+    vkDestroyRenderPass(m_device, m_renderPass, nullptr);
+    m_renderPass = VK_NULL_HANDLE;
     for (const auto semaphore : m_present)
         vkDestroySemaphore(m_device, semaphore, nullptr);
     m_present.clear();
@@ -142,9 +341,9 @@ bool VulkanRenderer::CreateSwapChain()
     if (!CheckVulkan("Get Vulkan surface capabilities", vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_adapter, m_surface, &caps)) ||
         !CheckVulkan("Count Vulkan surface formats", vkGetPhysicalDeviceSurfaceFormatsKHR(m_adapter, m_surface, &count, nullptr)))
         return false;
-    if (count == 0 || !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+    if (count == 0 || !(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))
     {
-        LogError("The Vulkan surface cannot present transfer-cleared images.");
+        LogError("The Vulkan surface cannot present color attachments.");
         return false;
     }
     std::vector<VkSurfaceFormatKHR> formats(count);
@@ -185,7 +384,7 @@ bool VulkanRenderer::CreateSwapChain()
     swap.imageColorSpace = selected.colorSpace;
     swap.imageExtent = extent;
     swap.imageArrayLayers = 1;
-    swap.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    swap.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     swap.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     swap.preTransform = caps.currentTransform;
     const auto alpha = caps.supportedCompositeAlpha;
@@ -206,6 +405,8 @@ bool VulkanRenderer::CreateSwapChain()
     for (auto& handle : m_present)
         if (!CheckVulkan("Create Vulkan present semaphore", vkCreateSemaphore(m_device, &semaphore, nullptr, &handle)))
             return false;
+    if (!CreatePipeline(selected.format) || !CreateTargets(selected.format, extent))
+        return false;
     m_recreate = false;
     return true;
 }
@@ -251,31 +452,37 @@ bool VulkanRenderer::Render(const SceneFrame& frame)
         !CheckVulkan("vkBeginCommandBuffer", vkBeginCommandBuffer(m_commands, &begin)))
         return false;
 
-    // The previous contents are discarded; this milestone clears the complete swap chain image.
-    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = m_images[index];
-    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdPipelineBarrier(m_commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0, 0, nullptr, 0, nullptr, 1, &barrier);
+    const VkClearValue clear{{{frame.background[0], frame.background[1], frame.background[2], frame.background[3]}}};
+    const VkRect2D scissor{{0, 0}, m_extent};
+    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    pass.renderPass = m_renderPass;
+    pass.framebuffer = m_targets[index];
+    pass.renderArea = scissor;
+    pass.clearValueCount = 1;
+    pass.pClearValues = &clear;
+    vkCmdBeginRenderPass(m_commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(m_commands, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
+    const VkViewport viewport{0, 0, static_cast<float>(m_extent.width), static_cast<float>(m_extent.height), 0, 1};
+    vkCmdSetViewport(m_commands, 0, 1, &viewport);
+    vkCmdSetScissor(m_commands, 0, 1, &scissor);
+    constexpr VkDeviceSize vertexOffset = 0;
+    vkCmdBindVertexBuffers(m_commands, 0, 1, &m_vertices, &vertexOffset);
+    for (const auto& mesh : frame.meshes)
+    {
+        const float properties[]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation,
+            mesh.tint[0], mesh.tint[1], mesh.tint[2], 0.0f};
+        static_assert(sizeof(properties) == DrawPropertyBytes);
+        vkCmdPushConstants(m_commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(properties), properties);
+        const auto range = GetMeshRange(mesh.shape);
+        vkCmdDraw(m_commands, range.count, 1, range.first, 0);
+    }
+    vkCmdEndRenderPass(m_commands);
 
-    const VkClearColorValue color{{frame.background[0], frame.background[1], frame.background[2], frame.background[3]}};
-    vkCmdClearColorImage(m_commands, barrier.image, barrier.newLayout, &color, 1, &barrier.subresourceRange);
-    barrier.oldLayout = barrier.newLayout;
-    barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    barrier.dstAccessMask = 0;
-    vkCmdPipelineBarrier(m_commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-        0, 0, nullptr, 0, nullptr, 1, &barrier);
     if (!CheckVulkan("vkEndCommandBuffer", vkEndCommandBuffer(m_commands)) ||
         !CheckVulkan("vkResetFences", vkResetFences(m_device, 1, &m_fence)))
         return false;
 
-    const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.waitSemaphoreCount = 1;
     submit.pWaitSemaphores = &m_acquired;

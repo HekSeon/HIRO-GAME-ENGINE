@@ -11,7 +11,7 @@ if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(HIRO_ENABLE_CSHARP "Build and load the C# gameplay assembly" ON)
-option(HIRO_ENABLE_VULKAN "Build the experimental Vulkan presentation backend" OFF)
+option(HIRO_ENABLE_VULKAN "Build the Vulkan renderer" OFF)
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "Engine/src/*.cpp" "Game/Native/*.cpp")
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS
@@ -42,6 +42,15 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:D
 target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler opengl32 shell32 comctl32 comdlg32)
 if(HIRO_ENABLE_VULKAN)
     find_package(Vulkan REQUIRED)
+    find_program(HIRO_GLSLC NAMES glslc HINTS "$ENV{VULKAN_SDK}/Bin" REQUIRED)
+    foreach(stage IN ITEMS vert frag)
+        set(shader "${CMAKE_CURRENT_SOURCE_DIR}/Engine/shaders/preview.${stage}")
+        set(spirv "${CMAKE_CURRENT_BINARY_DIR}/generated/preview.${stage}.inc")
+        add_custom_command(OUTPUT "${spirv}"
+            COMMAND "${HIRO_GLSLC}" --target-env=vulkan1.0 -mfmt=c "${shader}" -o "${spirv}"
+            DEPENDS "${shader}" VERBATIM)
+        target_sources(${PROJECT_NAME} PRIVATE "${spirv}")
+    endforeach()
     target_compile_definitions(${PROJECT_NAME} PRIVATE HIRO_ENABLE_VULKAN VK_USE_PLATFORM_WIN32_KHR)
     target_link_libraries(${PROJECT_NAME} PRIVATE Vulkan::Vulkan)
 endif()

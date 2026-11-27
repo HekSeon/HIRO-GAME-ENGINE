@@ -268,7 +268,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         return 1;
     }
 
-    Hiro::LogInfo(useVulkan ? "Vulkan presentation preview ready." : useOpenGL ? "OpenGL renderer ready." :
+    Hiro::LogInfo(useVulkan ? "Vulkan renderer ready." : useOpenGL ? "OpenGL renderer ready." :
         useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
 
     const Hiro::MeshSettings primary{options.project.meshPosition, options.project.meshScale,

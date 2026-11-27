@@ -188,7 +188,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(graphics, MF_STRING, SelectDx12, L"DirectX 12");
     AppendMenuW(graphics, MF_STRING, SelectOpenGL, L"OpenGL");
 #ifdef HIRO_ENABLE_VULKAN
-    AppendMenuW(graphics, MF_STRING, SelectVulkan, L"Vulkan (Presentation Preview)");
+    AppendMenuW(graphics, MF_STRING, SelectVulkan, L"Vulkan");
 #endif
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
@@ -1037,7 +1037,7 @@ bool Application::SelectGraphicsApi(GraphicsApi api)
     const UINT selected = api == GraphicsApi::Vulkan ? 3 : api == GraphicsApi::OpenGL ? 2 :
         api == GraphicsApi::Direct3D12 ? 1 : 0;
     CheckMenuRadioItem(m_graphicsMenu, 0, GetMenuItemCount(m_graphicsMenu) - 1, selected, MF_BYPOSITION);
-    LogInfo(api == GraphicsApi::Vulkan ? "Editor viewport uses the Vulkan presentation preview." :
+    LogInfo(api == GraphicsApi::Vulkan ? "Editor viewport uses Vulkan." :
         api == GraphicsApi::OpenGL ? "Editor viewport uses OpenGL." :
         api == GraphicsApi::Direct3D11 ? "Editor viewport uses DirectX 11." : "Editor viewport uses DirectX 12.");
     return true;

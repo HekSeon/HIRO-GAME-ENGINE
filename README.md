@@ -25,6 +25,6 @@ From the installation folder:
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.
 
-## Vulkan presentation preview
+## Vulkan renderer
 
-With the Vulkan SDK installed, configure an opt-in build with `-DHIRO_ENABLE_VULKAN=ON`. This build also needs the Vulkan loader and a device with Win32 presentation support. Select the preview from **Edit → Engine Settings → Graphics API**, or pass `--vulkan`. The preview currently clears and presents the scene background, including after a resize. Use DirectX or OpenGL for mesh rendering.
+With the Vulkan SDK installed, configure an opt-in build with `-DHIRO_ENABLE_VULKAN=ON`. This build also needs the Vulkan loader and a device with Win32 presentation support. Select Vulkan from **Edit → Engine Settings → Graphics API**, or pass `--vulkan`. The Vulkan SDK must include glslc. Hiro compiles and embeds the SPIR-V shaders when building.

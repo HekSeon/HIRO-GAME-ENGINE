@@ -21,6 +21,9 @@ private:
     bool CreateDevice();
     bool CreateCommands();
     bool CreateSwapChain();
+    bool CreateGeometry();
+    bool CreatePipeline(VkFormat format);
+    bool CreateTargets(VkFormat format, VkExtent2D extent);
     void DestroySwapChain();
 
     VkInstance m_instance = VK_NULL_HANDLE;
@@ -36,6 +39,14 @@ private:
     VkSwapchainKHR m_swapChain = VK_NULL_HANDLE;
     std::vector<VkImage> m_images;
     std::vector<VkSemaphore> m_present;
+    std::vector<VkImageView> m_views;
+    std::vector<VkFramebuffer> m_targets;
+    VkExtent2D m_extent{};
+    VkRenderPass m_renderPass = VK_NULL_HANDLE;
+    VkPipelineLayout m_layout = VK_NULL_HANDLE;
+    VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkBuffer m_vertices = VK_NULL_HANDLE;
+    VkDeviceMemory m_vertexMemory = VK_NULL_HANDLE;
     UINT m_width = 0;
     UINT m_height = 0;
     bool m_recreate = true;
