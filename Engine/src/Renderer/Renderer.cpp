@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include "Core/Log.h"
 #include "D3D12Renderer.h"
 #include "Graphics/D3D11Device.h"
 #include "Graphics/Swapchain/SwapChain.h"
@@ -26,11 +27,12 @@ bool D3D11Renderer::Initialize(HWND window)
         return false;
 
     Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
-    if (FAILED(m_swapChain.Get()->GetBuffer(0, IID_PPV_ARGS(&backBuffer))))
+    if (!CheckHResult("DX11 swap chain GetBuffer",
+            m_swapChain.Get()->GetBuffer(0, IID_PPV_ARGS(&backBuffer))))
         return false;
 
     // The view gives Direct3D access to the back buffer that Present displays.
-    return SUCCEEDED(m_device.GetDevice()->CreateRenderTargetView(
+    return CheckHResult("ID3D11Device::CreateRenderTargetView", m_device.GetDevice()->CreateRenderTargetView(
         backBuffer.Get(), nullptr, &m_backBufferView));
 }
 

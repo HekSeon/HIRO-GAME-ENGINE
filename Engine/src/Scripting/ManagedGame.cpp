@@ -2,8 +2,10 @@
 
 #include <windows.h>
 
-#include <cstdio>
+#include "Core/Log.h"
+
 #include <filesystem>
+#include <format>
 #include <vector>
 
 #include <coreclr_delegates.h>
@@ -17,7 +19,10 @@ bool ManagedGame::Initialize()
     const DWORD length = GetModuleFileNameW(nullptr, executablePath.data(),
         static_cast<DWORD>(executablePath.size()));
     if (length == 0 || length >= executablePath.size())
+    {
+        Hiro::LogWin32Error("GetModuleFileNameW", GetLastError());
         return false;
+    }
 
     const auto managedDirectory = std::filesystem::path(executablePath.data()).parent_path() / L"Managed";
     const auto assembly = managedDirectory / L"Hiro.Game.dll";
@@ -28,8 +33,8 @@ bool ManagedGame::Initialize()
     const get_hostfxr_parameters parameters{sizeof(parameters), assembly.c_str(), nullptr};
     if (const int status = get_hostfxr_path(hostPath.data(), &hostPathSize, &parameters); status != 0)
     {
-        std::fprintf(stderr, "Could not locate hostfxr (0x%08X). Install the x64 .NET runtime.\n",
-            static_cast<unsigned int>(status));
+        Hiro::LogError(std::format("Could not locate hostfxr (0x{:08X}). Install the x64 .NET runtime.",
+            static_cast<unsigned int>(status)).c_str());
         return false;
     }
 
@@ -38,7 +43,7 @@ bool ManagedGame::Initialize()
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!host)
     {
-        std::fprintf(stderr, "Could not load hostfxr.dll (Win32 error %lu).\n", GetLastError());
+        Hiro::LogWin32Error("LoadLibraryExW (hostfxr.dll)", GetLastError());
         return false;
     }
 
@@ -48,7 +53,10 @@ bool ManagedGame::Initialize()
         GetProcAddress(host, "hostfxr_get_runtime_delegate"));
     const auto close = reinterpret_cast<hostfxr_close_fn>(GetProcAddress(host, "hostfxr_close"));
     if (!initialize || !getDelegate || !close)
+    {
+        Hiro::LogError("hostfxr.dll is missing required hosting functions.");
         return false;
+    }
 
     hostfxr_handle context = nullptr;
     int status = initialize(config.c_str(), nullptr, &context);
@@ -56,7 +64,8 @@ bool ManagedGame::Initialize()
     {
         if (context)
             close(context);
-        std::fprintf(stderr, "Could not initialize .NET (0x%08X).\n", static_cast<unsigned int>(status));
+        Hiro::LogError(std::format("Could not initialize .NET (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
         return false;
     }
 
@@ -66,8 +75,8 @@ bool ManagedGame::Initialize()
     close(context);
     if (status != 0 || !loaderAddress)
     {
-        std::fprintf(stderr, "Could not get the .NET assembly loader (0x%08X).\n",
-            static_cast<unsigned int>(status));
+        Hiro::LogError(std::format("Could not get the .NET assembly loader (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
         return false;
     }
 
@@ -77,8 +86,8 @@ bool ManagedGame::Initialize()
         UNMANAGEDCALLERSONLY_METHOD, nullptr, &updateAddress);
     if (status != 0 || !updateAddress)
     {
-        std::fprintf(stderr, "Could not bind the C# Update method (0x%08X).\n",
-            static_cast<unsigned int>(status));
+        Hiro::LogError(std::format("Could not bind the C# Update method (0x{:08X}).",
+            static_cast<unsigned int>(status)).c_str());
         return false;
     }
 

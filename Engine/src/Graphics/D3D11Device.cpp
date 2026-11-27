@@ -1,4 +1,5 @@
 #include "D3D11Device.h"
+#include "Core/Log.h"
 
 bool D3D11Device::Initialize()
 {
@@ -24,5 +25,5 @@ bool D3D11Device::Initialize()
 		&m_deviceContext
 	);
 
-	return SUCCEEDED(hr);
+	return Hiro::CheckHResult("D3D11CreateDevice", hr);
 }

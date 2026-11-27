@@ -1,17 +1,21 @@
 #include "SwapChain.h"
+#include "Core/Log.h"
 
 
 
 bool SwapChain::Initialize(HWND hwnd, ID3D11Device* device)
 {
 	HRESULT hr = device->QueryInterface(__uuidof(IDXGIDevice), &dxgiDevice);
-	if (FAILED(hr))	return false;
+	if (!Hiro::CheckHResult("QueryInterface (IDXGIDevice)", hr))
+		return false;
 
 	hr = dxgiDevice->GetAdapter(&adapter);
-	if (FAILED(hr)) return false;
+	if (!Hiro::CheckHResult("IDXGIDevice::GetAdapter", hr))
+		return false;
 
 	hr = adapter->GetParent(__uuidof(IDXGIFactory), &factory);
-	if (FAILED(hr)) return false;
+	if (!Hiro::CheckHResult("IDXGIAdapter::GetParent", hr))
+		return false;
 
 	DXGI_SWAP_CHAIN_DESC swapChainDesc{};
 	swapChainDesc.BufferCount = 1;
@@ -27,11 +31,11 @@ bool SwapChain::Initialize(HWND hwnd, ID3D11Device* device)
 	hr = factory->CreateSwapChain(
 		device, &swapChainDesc, &m_swapChain);
 
-	return SUCCEEDED(hr);
+	return Hiro::CheckHResult("IDXGIFactory::CreateSwapChain", hr);
 	
 }
 
 bool SwapChain::Present()
 {
-    return SUCCEEDED(m_swapChain->Present(1, 0));
+    return Hiro::CheckHResult("DX11 swap chain Present", m_swapChain->Present(1, 0));
 }

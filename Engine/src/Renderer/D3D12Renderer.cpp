@@ -1,4 +1,5 @@
 #include "D3D12Renderer.h"
+#include "Core/Log.h"
 
 #include <utility>
 
@@ -15,13 +16,15 @@ D3D12Renderer::~D3D12Renderer()
 bool D3D12Renderer::Initialize(HWND window)
 {
     ComPtr<IDXGIFactory4> factory;
-    if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory))) ||
-        FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device))))
+    if (!CheckHResult("CreateDXGIFactory2", CreateDXGIFactory2(0, IID_PPV_ARGS(&factory))) ||
+        !CheckHResult("D3D12CreateDevice",
+            D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device))))
         return false;
 
     D3D12_COMMAND_QUEUE_DESC queueDescription{};
     queueDescription.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    if (FAILED(m_device->CreateCommandQueue(&queueDescription, IID_PPV_ARGS(&m_queue))))
+    if (!CheckHResult("ID3D12Device::CreateCommandQueue",
+            m_device->CreateCommandQueue(&queueDescription, IID_PPV_ARGS(&m_queue))))
         return false;
 
     DXGI_SWAP_CHAIN_DESC1 swapDescription{};
@@ -31,42 +34,53 @@ bool D3D12Renderer::Initialize(HWND window)
     swapDescription.BufferCount = BufferCount;
     swapDescription.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     ComPtr<IDXGISwapChain1> swapChain;
-    if (FAILED(factory->CreateSwapChainForHwnd(
+    if (!CheckHResult("IDXGIFactory::CreateSwapChainForHwnd", factory->CreateSwapChainForHwnd(
             m_queue.Get(), window, &swapDescription, nullptr, nullptr, &swapChain)) ||
-        FAILED(swapChain.As(&m_swapChain)))
+        !CheckHResult("QueryInterface (IDXGISwapChain3)", swapChain.As(&m_swapChain)))
         return false;
     factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
 
     D3D12_DESCRIPTOR_HEAP_DESC heapDescription{};
     heapDescription.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     heapDescription.NumDescriptors = BufferCount;
-    if (FAILED(m_device->CreateDescriptorHeap(&heapDescription, IID_PPV_ARGS(&m_targets))))
+    if (!CheckHResult("ID3D12Device::CreateDescriptorHeap",
+            m_device->CreateDescriptorHeap(&heapDescription, IID_PPV_ARGS(&m_targets))))
         return false;
 
     m_descriptorSize = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     auto target = m_targets->GetCPUDescriptorHandleForHeapStart();
     for (UINT index = 0; index < BufferCount; ++index)
     {
-        if (FAILED(m_swapChain->GetBuffer(index, IID_PPV_ARGS(&m_buffers[index]))))
+        if (!CheckHResult("DX12 swap chain GetBuffer",
+                m_swapChain->GetBuffer(index, IID_PPV_ARGS(&m_buffers[index]))))
             return false;
         m_device->CreateRenderTargetView(m_buffers[index].Get(), nullptr, target);
         target.ptr += m_descriptorSize;
     }
 
-    if (FAILED(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_allocator))) ||
-        FAILED(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_allocator.Get(),
+    if (!CheckHResult("ID3D12Device::CreateCommandAllocator",
+            m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_allocator))) ||
+        !CheckHResult("ID3D12Device::CreateCommandList",
+            m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_allocator.Get(),
             nullptr, IID_PPV_ARGS(&m_commands))) ||
-        FAILED(m_commands->Close()) ||
-        FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence))))
+        !CheckHResult("ID3D12GraphicsCommandList::Close", m_commands->Close()) ||
+        !CheckHResult("ID3D12Device::CreateFence",
+            m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence))))
         return false;
 
     m_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    return m_fenceEvent != nullptr;
+    if (!m_fenceEvent)
+    {
+        LogWin32Error("CreateEventW (DX12 fence)", GetLastError());
+        return false;
+    }
+    return true;
 }
 
 bool D3D12Renderer::Render(const ClearColor& color)
 {
-    if (FAILED(m_allocator->Reset()) || FAILED(m_commands->Reset(m_allocator.Get(), nullptr)))
+    if (!CheckHResult("ID3D12CommandAllocator::Reset", m_allocator->Reset()) ||
+        !CheckHResult("ID3D12GraphicsCommandList::Reset", m_commands->Reset(m_allocator.Get(), nullptr)))
         return false;
 
     const UINT index = m_swapChain->GetCurrentBackBufferIndex();
@@ -84,23 +98,28 @@ bool D3D12Renderer::Render(const ClearColor& color)
     m_commands->ClearRenderTargetView(target, color.data(), 0, nullptr);
     std::swap(transition.Transition.StateBefore, transition.Transition.StateAfter);
     m_commands->ResourceBarrier(1, &transition);
-    if (FAILED(m_commands->Close()))
+    if (!CheckHResult("ID3D12GraphicsCommandList::Close", m_commands->Close()))
         return false;
 
     ID3D12CommandList* commands[]{m_commands.Get()};
     m_queue->ExecuteCommandLists(1, commands);
-    const HRESULT presentResult = m_swapChain->Present(1, 0);
+    const bool presented = CheckHResult("DX12 swap chain Present", m_swapChain->Present(1, 0));
     // A single allocator is reused each frame, so wait until its commands have finished.
-    return WaitForGpu() && SUCCEEDED(presentResult);
+    return WaitForGpu() && presented;
 }
 
 bool D3D12Renderer::WaitForGpu()
 {
     ++m_fenceValue;
-    if (FAILED(m_queue->Signal(m_fence.Get(), m_fenceValue)) ||
-        FAILED(m_fence->SetEventOnCompletion(m_fenceValue, m_fenceEvent)))
+    if (!CheckHResult("ID3D12CommandQueue::Signal", m_queue->Signal(m_fence.Get(), m_fenceValue)) ||
+        !CheckHResult("ID3D12Fence::SetEventOnCompletion",
+            m_fence->SetEventOnCompletion(m_fenceValue, m_fenceEvent)))
         return false;
-    return WaitForSingleObject(m_fenceEvent, INFINITE) == WAIT_OBJECT_0 &&
-        SUCCEEDED(m_device->GetDeviceRemovedReason());
+    if (WaitForSingleObject(m_fenceEvent, INFINITE) == WAIT_FAILED)
+    {
+        LogWin32Error("WaitForSingleObject (DX12 fence)", GetLastError());
+        return false;
+    }
+    return CheckHResult("ID3D12Device::GetDeviceRemovedReason", m_device->GetDeviceRemovedReason());
 }
 }

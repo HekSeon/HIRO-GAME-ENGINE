@@ -3,13 +3,13 @@
 
 #include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
 
 #include "BackgroundScript.h"
+#include "Core/Log.h"
 #include "Renderer/Renderer.h"
 #ifdef HIRO_ENABLE_CSHARP
 #include "Scripting/ManagedGame.h"
@@ -70,7 +70,7 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
         {
             if (++index == count || !ReadProject(arguments[index], options))
             {
-                std::fprintf(stderr, "Expected a valid .hiro file after --project.\n");
+                Hiro::LogError("Expected a valid .hiro file after --project.");
                 return false;
             }
         }
@@ -90,7 +90,10 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
         else if (argument == L"--render-smoke-test")
             options.renderSmokeTest = true;
         else
+        {
+            Hiro::LogError("Unknown launch argument.");
             return false;
+        }
     }
     return true;
 }
@@ -111,7 +114,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     ManagedGame managedGame;
     if (!managedGame.Initialize())
     {
-        std::fprintf(stderr, "Could not load the HIRO C# gameplay assembly.\n");
+        Hiro::LogError("Could not load the HIRO C# gameplay assembly.");
         return 1;
     }
 #endif
@@ -132,10 +135,13 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         const bool nativeChanged = next[0] > first[0];
 #ifdef HIRO_ENABLE_CSHARP
         const bool managedChanged = std::abs(first[2] - 0.40f) < 0.0001f && next[2] < first[2];
-        return nativeChanged && managedChanged ? 0 : 1;
+        const bool passed = nativeChanged && managedChanged;
 #else
-        return nativeChanged ? 0 : 1;
+        const bool passed = nativeChanged;
 #endif
+        if (!passed)
+            Hiro::LogError("Gameplay smoke test did not produce the expected color change.");
+        return passed ? 0 : 1;
     }
 
     WNDCLASSEXW windowClass{};
@@ -145,7 +151,10 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     windowClass.lpszClassName = WindowClass;
     if (!RegisterClassExW(&windowClass))
+    {
+        Hiro::LogWin32Error("RegisterClassExW", GetLastError());
         return 1;
+    }
 
     const bool useDirect3D12 = options.graphicsApi == GraphicsApi::Direct3D12;
     const wchar_t* title = useDirect3D12 ? L"HIRO Engine | DirectX 12" : L"HIRO Engine | DirectX 11";
@@ -154,15 +163,20 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 1280, 720, nullptr, nullptr, instance, nullptr);
     if (!window)
+    {
+        Hiro::LogWin32Error("CreateWindowExW", GetLastError());
         return 1;
+    }
 
     auto renderer = Hiro::CreateRenderer(options.graphicsApi, window);
     if (!renderer)
     {
-        std::fprintf(stderr, "Could not initialize DirectX %d.\n", useDirect3D12 ? 12 : 11);
+        Hiro::LogError(useDirect3D12 ? "Could not initialize DirectX 12." : "Could not initialize DirectX 11.");
         DestroyWindow(window);
         return 1;
     }
+
+    Hiro::LogInfo(useDirect3D12 ? "DirectX 12 renderer ready." : "DirectX 11 renderer ready.");
 
     if (options.renderSmokeTest)
     {
@@ -195,7 +209,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
         if (!renderer->Render(updateBackground(elapsed.count())))
         {
-            std::fprintf(stderr, "The graphics backend failed to render a frame.\n");
+            Hiro::LogError("The graphics backend failed to render a frame.");
             renderer.reset();
             DestroyWindow(window);
             return 1;
@@ -206,23 +220,22 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 {
-    if (AttachConsole(ATTACH_PARENT_PROCESS) || AllocConsole())
-    {
-        FILE* stream = nullptr;
-        freopen_s(&stream, "CONOUT$", "w", stderr);
-    }
+    Hiro::InitializeConsole();
 
     int count = 0;
     wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
     if (!arguments)
+    {
+        Hiro::LogWin32Error("CommandLineToArgvW", GetLastError());
         return 1;
+    }
 
     LaunchOptions options;
     const bool validOptions = ReadOptions(count, arguments, options);
     LocalFree(arguments);
     if (!validOptions)
     {
-        std::fprintf(stderr, "Usage: DX11Engine [--project <file.hiro>] [--dx11 | --dx12]\n");
+        Hiro::LogInfo("Usage: DX11Engine [--project <file.hiro>] [--dx11 | --dx12]");
         return 1;
     }
 
