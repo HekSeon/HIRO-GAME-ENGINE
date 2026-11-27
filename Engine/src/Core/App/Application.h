@@ -56,6 +56,7 @@ private:
     void UpdateProjectTitle();
     bool HasUnsavedChanges() const;
     void RefreshConsole(bool force = false);
+    void CopyConsole();
     void ReadInspectorValues();
     void ShowInspectorSelection();
     void SetSelectedTint(COLORREF tint);

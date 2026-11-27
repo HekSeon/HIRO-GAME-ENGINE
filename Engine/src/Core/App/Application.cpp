@@ -47,7 +47,7 @@ enum Command : UINT
     UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle, AddQuad,
     OpenTintMenu, TintOriginal, TintAmber, TintMint, TintViolet, SetPlayerMesh, ToggleObstacle, ToggleGoal,
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
-    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors
+    SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -793,7 +793,10 @@ bool Application::CreateConsolePanel()
     const HWND errors = CreateWindowExW(0, L"BUTTON", L"Errors only", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
         left + 134, top + 2, 96, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ToggleConsoleErrors)), m_instance, nullptr);
-    if (!m_consoleLabel || !m_console || !clear || !errors)
+    const HWND copy = CreateWindowExW(0, L"BUTTON", L"Copy", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        left + 236, top + 2, 56, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(CopyConsoleText)), m_instance, nullptr);
+    if (!m_consoleLabel || !m_console || !clear || !errors || !copy)
     {
         LogError("Could not create the editor console.");
         return false;
@@ -833,6 +836,50 @@ void Application::RefreshConsole(bool force)
         SendMessageW(m_console, LB_SETTOPINDEX, count - visibleRows, 0);
     SendMessageW(m_console, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(m_console, nullptr, TRUE);
+}
+
+void Application::CopyConsole()
+{
+    RefreshConsole();
+    std::wstring text;
+    const auto count = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
+    for (LRESULT index = 0; index < count; ++index)
+    {
+        const auto length = SendMessageW(m_console, LB_GETTEXTLEN, index, 0);
+        if (length == LB_ERR)
+            continue;
+        const auto start = text.size();
+        text.resize(start + static_cast<size_t>(length) + 1);
+        SendMessageW(m_console, LB_GETTEXT, index, reinterpret_cast<LPARAM>(text.data() + start));
+        text.resize(start + static_cast<size_t>(length));
+        text += L"\r\n";
+    }
+    if (text.empty())
+        return;
+
+    const auto bytes = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL buffer = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!buffer)
+    {
+        LogError("Could not allocate clipboard text.");
+        return;
+    }
+    void* destination = GlobalLock(buffer);
+    if (destination)
+    {
+        CopyMemory(destination, text.c_str(), bytes);
+        GlobalUnlock(buffer);
+        if (OpenClipboard(m_window))
+        {
+            // Windows owns the allocation once it accepts the clipboard data.
+            const bool copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, buffer);
+            CloseClipboard();
+            if (copied)
+                return;
+        }
+    }
+    GlobalFree(buffer);
+    LogError("Could not copy console text to the clipboard.");
 }
 
 bool Application::CreateScenePanels()
@@ -1409,6 +1456,9 @@ void Application::HandleCommand(UINT command)
         m_consoleErrorsOnly = !m_consoleErrorsOnly;
         SetDlgItemTextW(m_window, ToggleConsoleErrors, m_consoleErrorsOnly ? L"Show all" : L"Errors only");
         RefreshConsole(true);
+        return;
+    case CopyConsoleText:
+        CopyConsole();
         return;
     case SpeedHalf:
     case SpeedNormal:
