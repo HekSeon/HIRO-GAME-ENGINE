@@ -1,10 +1,9 @@
 #include "Goal.h"
-#include "Core/Log.h"
 
 namespace Hiro::SamplePlatformer
 {
-void OnGoalReached()
+void OnGoalReached(GoalLogger log)
 {
-    LogInfo("Goal reached!");
+    log("Goal reached!");
 }
 }

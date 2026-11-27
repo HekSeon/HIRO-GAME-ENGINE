@@ -2,5 +2,6 @@
 
 namespace Hiro::SamplePlatformer
 {
-void OnGoalReached();
+using GoalLogger = void(__cdecl*)(const char*);
+void OnGoalReached(GoalLogger log);
 }

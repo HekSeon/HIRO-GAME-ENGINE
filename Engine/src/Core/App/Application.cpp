@@ -736,7 +736,7 @@ bool Application::PrepareEditorPlay()
     m_loadedManagedFingerprint = nextManaged;
 #endif
     m_loadedPreviewFingerprint = fingerprint;
-    LogInfo("C++ player code reloaded in the editor.");
+    LogInfo("C++ player and goal code reloaded in the editor.");
     return true;
 }
 

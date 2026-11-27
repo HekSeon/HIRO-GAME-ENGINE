@@ -11,7 +11,6 @@
 #include "Player.h"
 #include "Scripting/NativePlayerModule.h"
 #include "Core/App/ProjectExport.h"
-#include "Goal.h"
 #include "Core/App/Application.h"
 #include "Core/App/SceneCollision.h"
 #include "Core/Windows/KeyboardInput.h"
@@ -242,7 +241,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
                     managedGame.OnGoalReached();
 #endif
                 else if (goalScript != Hiro::GoalScript::None)
-                    Hiro::SamplePlatformer::OnGoalReached();
+                    nativePlayer.OnGoalReached();
             }
         }
         return offset;

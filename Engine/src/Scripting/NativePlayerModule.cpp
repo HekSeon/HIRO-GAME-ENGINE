@@ -22,9 +22,10 @@ bool NativePlayerModule::Load(const std::filesystem::path& library)
         return false;
     }
     const auto update = reinterpret_cast<UpdateFunction>(GetProcAddress(module, "HiroUpdatePlayerV1"));
-    if (!update)
+    const auto goal = reinterpret_cast<GoalFunction>(GetProcAddress(module, "HiroOnGoalReachedV1"));
+    if (!update || !goal)
     {
-        LogError("The native player module is missing its V1 entry point.");
+        LogError("The native gameplay module is missing a required V1 entry point.");
         FreeLibrary(module);
         return false;
     }
@@ -34,7 +35,14 @@ bool NativePlayerModule::Load(const std::filesystem::path& library)
         FreeLibrary(m_module);
     m_module = module;
     m_update = update;
+    m_goal = goal;
     return true;
+}
+
+void NativePlayerModule::OnGoalReached() const
+{
+    // Write into the host's shared console history from the gameplay DLL.
+    m_goal(LogInfo);
 }
 
 bool NativePlayerModule::Reload(const std::filesystem::path& library)
