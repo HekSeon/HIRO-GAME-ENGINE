@@ -143,9 +143,12 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         return color;
     };
 
-    const auto updateCamera = [](Hiro::Camera2D camera, float elapsedSeconds)
+    const auto updateCamera = [&](Hiro::Camera2D camera, float elapsedSeconds)
     {
         Hiro::Game::UpdateCamera(camera, elapsedSeconds);
+#ifdef HIRO_ENABLE_CSHARP
+        managedGame.UpdateCamera(camera, elapsedSeconds);
+#endif
         for (auto& axis : camera.position)
             axis = std::clamp(axis, -Hiro::Camera2D::CenterLimit, Hiro::Camera2D::CenterLimit);
         camera.zoomPercent = std::clamp(camera.zoomPercent, Hiro::Camera2D::MinZoom, Hiro::Camera2D::MaxZoom);

@@ -6,6 +6,18 @@ namespace Hiro.Game;
 
 public static class BackgroundScript
 {
+    public static void UpdateCamera(ref Camera2D camera, float elapsedSeconds)
+    {
+        // Set camera.X, camera.Y or camera.ZoomPercent to override the gameplay view.
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static Camera2D UpdateCameraFromNative(Camera2D camera, float elapsedSeconds)
+    {
+        UpdateCamera(ref camera, elapsedSeconds);
+        return camera;
+    }
+
     // Keep this signature in sync with the native entry point in ManagedGame.h.
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     public static float Update(float elapsedSeconds)
