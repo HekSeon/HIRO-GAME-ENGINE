@@ -81,8 +81,6 @@ bool D3D11Renderer::Render(const SceneFrame& frame)
     constexpr UINT offset = 0;
     auto* transform = m_transform.Get();
     // Direct3D 11 constant-buffer storage is aligned to a full 16-byte register.
-    const float position[4]{frame.meshPosition[0], frame.meshPosition[1], frame.meshScale, frame.meshRotation};
-    context->UpdateSubresource(transform, 0, nullptr, position, 0, 0);
     context->VSSetConstantBuffers(0, 1, &transform);
     context->ClearRenderTargetView(target, frame.background.data());
     context->OMSetRenderTargets(1, &target, nullptr);
@@ -92,7 +90,12 @@ bool D3D11Renderer::Render(const SceneFrame& frame)
     context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
     context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
-    context->Draw(3, 0);
+    for (const auto& mesh : frame.meshes)
+    {
+        const float position[4]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation};
+        context->UpdateSubresource(transform, 0, nullptr, position, 0, 0);
+        context->Draw(3, 0);
+    }
     return m_swapChain.Present();
 }
 }

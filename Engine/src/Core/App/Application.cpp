@@ -37,7 +37,7 @@ enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
-    UndoScene, RedoScene, SaveProjectAs, ImportAssetFile
+    UndoScene, RedoScene, SaveProjectAs, ImportAssetFile, AddTriangle, RemoveTriangle
 };
 
 bool HighContrastEnabled()
@@ -118,9 +118,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_projectPath = projectPath;
     m_savedSettings = settings;
     m_backgroundTint = settings.backgroundTint;
-    m_meshPosition = settings.meshPosition;
-    m_meshScale = settings.meshScale;
-    m_meshRotation = settings.meshRotation;
+    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation};
+    m_extraMeshes = settings.extraMeshes;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -171,6 +170,9 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(settingsMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(graphics), L"Graphics API");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, UndoScene, L"&Undo\tCtrl+Z");
     AppendMenuW(edit, MF_STRING | MF_GRAYED, RedoScene, L"&Redo\tCtrl+Y");
+    AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(edit, MF_STRING, AddTriangle, L"Add &Triangle");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, RemoveTriangle, L"Remove Selected Triangle");
     AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(edit, MF_POPUP, reinterpret_cast<UINT_PTR>(settingsMenu), L"Engine Settings");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
@@ -244,7 +246,9 @@ void Application::UpdateProjectControls()
 
 bool Application::HasUnsavedChanges() const
 {
-    return m_savedSettings != ProjectSettings{m_api, m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation};
+    return m_savedSettings.graphicsApi != m_api || m_savedSettings.backgroundTint != m_backgroundTint ||
+        m_savedSettings.meshPosition != m_primaryMesh.position || m_savedSettings.meshScale != m_primaryMesh.scale ||
+        m_savedSettings.meshRotation != m_primaryMesh.rotation || m_savedSettings.extraMeshes != m_extraMeshes;
 }
 
 void Application::UpdateProjectTitle()
@@ -259,7 +263,7 @@ void Application::UpdateProjectTitle()
 
 bool Application::SaveCurrentProject()
 {
-    const ProjectSettings settings{m_api, m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation};
+    const ProjectSettings settings{m_api, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale, m_primaryMesh.rotation, m_extraMeshes};
     if (!SaveProject(m_projectPath, settings))
     {
         MessageBoxW(m_window, L"Could not save the project. See the console for details.",
@@ -327,9 +331,10 @@ void Application::ChooseProject(ProjectDialog action)
         if (saveAs)
         {
             settings.backgroundTint = m_backgroundTint;
-            settings.meshPosition = m_meshPosition;
-            settings.meshScale = m_meshScale;
-            settings.meshRotation = m_meshRotation;
+            settings.meshPosition = m_primaryMesh.position;
+            settings.meshScale = m_primaryMesh.scale;
+            settings.meshRotation = m_primaryMesh.rotation;
+            settings.extraMeshes = m_extraMeshes;
         }
         if (!SaveProject(path, settings, false))
         {
@@ -364,9 +369,10 @@ void Application::ChooseProject(ProjectDialog action)
     m_dragEdit.reset();
     UpdateEditMenu();
     m_backgroundTint = settings.backgroundTint;
-    m_meshPosition = settings.meshPosition;
-    m_meshScale = settings.meshScale;
-    m_meshRotation = settings.meshRotation;
+    m_primaryMesh = {settings.meshPosition, settings.meshScale, settings.meshRotation};
+    m_extraMeshes = settings.extraMeshes;
+    m_sceneSelection = 0;
+    RefreshSceneList();
     ShowInspectorSelection();
     HandleCommand(Stop);
     UpdateProjectControls();
@@ -679,7 +685,7 @@ bool Application::CreateScenePanels()
     constexpr int panelTop = ToolbarHeight + 10;
     constexpr int inspectorLeft = SceneWidth + ViewportWidth + 10;
     const HWND sceneTitle = create(L"STATIC", L"Scene", SS_LEFT, 10, panelTop, SceneWidth - 20, 23);
-    m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | LBS_NOTIFY,
+    m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
         10, panelTop + 26, SceneWidth - 20, 130, SceneList);
     const HWND inspectorTitle = create(L"STATIC", L"Inspector", SS_LEFT,
         inspectorLeft, panelTop, InspectorWidth - 20, 23);
@@ -687,14 +693,12 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 26, InspectorWidth - 20, 23);
     m_inspectorReset = create(L"BUTTON", L"Reset Tint", BS_OWNERDRAW,
         inspectorLeft, panelTop + 295, InspectorWidth - 20, 28, ResetInspector);
-    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
-        SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background")) < 0 ||
-        SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Triangle")) < 0)
+    if (!sceneTitle || !m_sceneList || !inspectorTitle || !m_inspectorTitle || !m_inspectorReset)
     {
         LogError("Could not create the scene and inspector panels.");
         return false;
     }
-    SendMessageW(m_sceneList, LB_SETCURSEL, 0, 0);
+    RefreshSceneList();
 
     for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
     {
@@ -713,22 +717,45 @@ bool Application::CreateScenePanels()
     return true;
 }
 
+MeshSettings& Application::SelectedMesh()
+{
+    return m_sceneSelection < 2 ? m_primaryMesh : m_extraMeshes[m_sceneSelection - 2];
+}
+
+void Application::RefreshSceneList()
+{
+    m_sceneSelection = (std::min)(m_sceneSelection, m_extraMeshes.size() + 1);
+    SendMessageW(m_sceneList, LB_RESETCONTENT, 0, 0);
+    SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background"));
+    SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Triangle"));
+    for (size_t index = 0; index < m_extraMeshes.size(); ++index)
+    {
+        const auto name = std::format(L"Triangle {}", index + 2);
+        SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+    }
+    SendMessageW(m_sceneList, LB_SETCURSEL, m_sceneSelection, 0);
+}
+
 void Application::ShowInspectorSelection()
 {
-    SetWindowTextW(m_inspectorTitle, m_meshSelected ? L"Triangle transform" : L"Background tint");
-    SetWindowTextW(m_inspectorReset, m_meshSelected ? L"Reset Transform" : L"Reset Tint");
+    EnableMenuItem(m_editMenu, AddTriangle, MF_BYCOMMAND |
+        (m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_editMenu, RemoveTriangle, MF_BYCOMMAND |
+        (m_sceneSelection > 1 ? MF_ENABLED : MF_GRAYED));
+    SetWindowTextW(m_inspectorTitle, m_sceneSelection != 0 ? L"Triangle transform" : L"Background tint");
+    SetWindowTextW(m_inspectorReset, m_sceneSelection != 0 ? L"Reset Transform" : L"Reset Tint");
 
     // Both properties reuse the controls, but retain separate values in project state.
-    ShowWindow(m_inspectorLabels.back(), m_meshSelected ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_inspectorSliders.back(), m_meshSelected ? SW_SHOW : SW_HIDE);
-    const size_t count = m_meshSelected ? m_inspectorSliders.size() : m_backgroundTint.size();
+    ShowWindow(m_inspectorLabels.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
+    ShowWindow(m_inspectorSliders.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
+    const size_t count = m_sceneSelection != 0 ? m_inspectorSliders.size() : m_backgroundTint.size();
     for (size_t index = 0; index < count; ++index)
     {
-        const bool scale = index == m_meshPosition.size();
+        const bool scale = index == SelectedMesh().position.size();
         const bool rotation = index == m_inspectorSliders.size() - 1;
-        const int minimum = !m_meshSelected ? 0 : scale ? MinMeshScale : rotation ? -MaxMeshRotation : -MaxPositionPercent;
-        const int maximum = !m_meshSelected ? MaxTintPercent : scale ? MaxMeshScale : rotation ? MaxMeshRotation : MaxPositionPercent;
-        const int value = !m_meshSelected ? m_backgroundTint[index] : scale ? m_meshScale : rotation ? m_meshRotation : m_meshPosition[index];
+        const int minimum = m_sceneSelection == 0 ? 0 : scale ? MinMeshScale : rotation ? -MaxMeshRotation : -MaxPositionPercent;
+        const int maximum = m_sceneSelection == 0 ? MaxTintPercent : scale ? MaxMeshScale : rotation ? MaxMeshRotation : MaxPositionPercent;
+        const int value = m_sceneSelection == 0 ? m_backgroundTint[index] : scale ? SelectedMesh().scale : rotation ? SelectedMesh().rotation : SelectedMesh().position[index];
         SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMIN, FALSE, minimum);
         SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMAX, FALSE, maximum);
         SendMessageW(m_inspectorSliders[index], TBM_SETPOS, TRUE, value);
@@ -738,19 +765,19 @@ void Application::ShowInspectorSelection()
 
 void Application::ReadInspectorValues()
 {
-    const size_t count = m_meshSelected ? m_inspectorSliders.size() : m_backgroundTint.size();
+    const size_t count = m_sceneSelection != 0 ? m_inspectorSliders.size() : m_backgroundTint.size();
     for (size_t index = 0; index < count; ++index)
     {
         const int value = static_cast<int>(SendMessageW(m_inspectorSliders[index], TBM_GETPOS, 0, 0));
-        if (!m_meshSelected)
+        if (m_sceneSelection == 0)
             m_backgroundTint[index] = value;
-        else if (index == m_meshPosition.size())
-            m_meshScale = value;
+        else if (index == SelectedMesh().position.size())
+            SelectedMesh().scale = value;
         else if (index == m_inspectorSliders.size() - 1)
-            m_meshRotation = value;
+            SelectedMesh().rotation = value;
         else
-            m_meshPosition[index] = value;
-        const auto label = std::format(L"{}  {}{}", m_meshSelected ? TransformLabels[index] : ColorChannels[index],
+            SelectedMesh().position[index] = value;
+        const auto label = std::format(L"{}  {}{}", m_sceneSelection != 0 ? TransformLabels[index] : ColorChannels[index],
             value, index == m_inspectorSliders.size() - 1 ? L"\u00B0" : L"%");
         SetWindowTextW(m_inspectorLabels[index], label.c_str());
     }
@@ -758,7 +785,7 @@ void Application::ReadInspectorValues()
 
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
-    return {m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation};
+    return {m_backgroundTint, m_primaryMesh, m_extraMeshes};
 }
 
 void Application::UpdateEditMenu() const
@@ -789,9 +816,9 @@ void Application::RestoreSceneEdit(bool redo)
     const auto edit = source.back();
     source.pop_back();
     m_backgroundTint = edit.tint;
-    m_meshPosition = edit.position;
-    m_meshScale = edit.scale;
-    m_meshRotation = edit.rotation;
+    m_primaryMesh = edit.primary;
+    m_extraMeshes = edit.extra;
+    RefreshSceneList();
     ShowInspectorSelection();
     UpdateEditMenu();
 }
@@ -838,28 +865,36 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
     const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
     if (message == WM_LBUTTONDOWN)
     {
-        // Undo the render transform before testing against the source vertices.
-        const float scale = app.m_meshScale / 100.0f;
-        const float u = (2.0f * cursor.x / ViewportWidth - 1.0f - app.m_meshPosition[0] / 100.0f) / scale;
-        const float v = (1.0f - 2.0f * cursor.y / ViewportHeight - app.m_meshPosition[1] / 100.0f) / scale;
-        const float angle = app.m_meshRotation * (std::numbers::pi_v<float> / 180.0f);
-        const float cosine = std::cos(angle);
-        const float sine = std::sin(angle);
-        const float x = cosine * u + sine * v;
-        const float y = -sine * u + cosine * v;
-        // The preview triangle's vertices have clockwise winding in clip space.
-        for (size_t index = 0; index < 3; ++index)
+        const auto hit = [&](const MeshSettings& mesh)
         {
-            const auto& a = PreviewTriangle[index].position;
-            const auto& b = PreviewTriangle[(index + 1) % 3].position;
-            if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0.0f)
-                return 0;
-        }
-        app.m_meshSelected = true;
-        SendMessageW(app.m_sceneList, LB_SETCURSEL, 1, 0);
+            // Invert the render transform before testing the source vertices.
+            const float scale = mesh.scale / 100.0f;
+            const float u = (2.0f * cursor.x / ViewportWidth - 1.0f - mesh.position[0] / 100.0f) / scale;
+            const float v = (1.0f - 2.0f * cursor.y / ViewportHeight - mesh.position[1] / 100.0f) / scale;
+            const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
+            const float x = std::cos(angle) * u + std::sin(angle) * v;
+            const float y = -std::sin(angle) * u + std::cos(angle) * v;
+            for (size_t index = 0; index < std::size(PreviewTriangle); ++index)
+            {
+                const auto& a = PreviewTriangle[index].position;
+                const auto& b = PreviewTriangle[(index + 1) % std::size(PreviewTriangle)].position;
+                if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0.0f)
+                    return false;
+            }
+            return true;
+        };
+
+        // Last drawn meshes appear on top, so pick them first where objects overlap.
+        auto selected = app.m_extraMeshes.size() + 1;
+        while (selected > 0 && !hit(selected == 1 ? app.m_primaryMesh : app.m_extraMeshes[selected - 2]))
+            --selected;
+        if (selected == 0)
+            return 0;
+        app.m_sceneSelection = selected;
+        SendMessageW(app.m_sceneList, LB_SETCURSEL, selected, 0);
         app.ShowInspectorSelection();
         app.m_dragStart = cursor;
-        app.m_dragPosition = app.m_meshPosition;
+        app.m_dragPosition = app.SelectedMesh().position;
         SetCapture(window);
         if (GetCapture() == window)
             app.m_dragEdit = app.CurrentSceneEdit();
@@ -878,9 +913,9 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         const std::array position{
             std::clamp(app.m_dragPosition[0] + dx, -MaxPositionPercent, MaxPositionPercent),
             std::clamp(app.m_dragPosition[1] + dy, -MaxPositionPercent, MaxPositionPercent)};
-        if (position != app.m_meshPosition)
+        if (position != app.SelectedMesh().position)
         {
-            app.m_meshPosition = position;
+            app.SelectedMesh().position = position;
             app.ShowInspectorSelection();
         }
         if (message == WM_LBUTTONUP)
@@ -919,7 +954,7 @@ bool Application::Render(const ClearColor& color)
     if (m_titleDirty != HasUnsavedChanges())
         UpdateProjectTitle();
     RefreshConsole();
-    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_meshPosition, m_meshScale, m_meshRotation));
+    return m_renderer->Render(BuildSceneFrame(color, m_backgroundTint, m_primaryMesh.position, m_primaryMesh.scale, m_primaryMesh.rotation, m_extraMeshes));
 }
 
 bool Application::TestPreviewControls()
@@ -1025,11 +1060,9 @@ void Application::HandleCommand(UINT command)
     case ResetInspector:
     {
         const auto previous = CurrentSceneEdit();
-        if (m_meshSelected)
+        if (m_sceneSelection != 0)
         {
-            m_meshPosition.fill(0);
-            m_meshScale = DefaultMeshScale;
-            m_meshRotation = 0;
+            SelectedMesh() = {};
         }
         else
             m_backgroundTint.fill(DefaultTintPercent);
@@ -1039,8 +1072,31 @@ void Application::HandleCommand(UINT command)
     }
     case UndoScene:
     case RedoScene:
+        if (m_dragEdit)
+            ReleaseCapture();
         RestoreSceneEdit(command == RedoScene);
         return;
+    case AddTriangle:
+    case RemoveTriangle:
+    {
+        if (m_dragEdit)
+            ReleaseCapture();
+        const auto previous = CurrentSceneEdit();
+        if (command == AddTriangle && m_extraMeshes.size() < MaxSceneMeshes - 1)
+        {
+            m_extraMeshes.push_back({{40, 25}, 60, 0});
+            m_sceneSelection = m_extraMeshes.size() + 1;
+        }
+        else if (command == RemoveTriangle && m_sceneSelection > 1)
+        {
+            m_extraMeshes.erase(m_extraMeshes.begin() + (m_sceneSelection - 2));
+            --m_sceneSelection;
+        }
+        RefreshSceneList();
+        ShowInspectorSelection();
+        RecordSceneEdit(previous);
+        return;
+    }
     default:
         return;
     }
@@ -1116,7 +1172,8 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                 {
                     if (HIWORD(wParam) == LBN_SELCHANGE)
                     {
-                        app->m_meshSelected = SendMessageW(app->m_sceneList, LB_GETCURSEL, 0, 0) == 1;
+                        const auto selected = SendMessageW(app->m_sceneList, LB_GETCURSEL, 0, 0);
+                        app->m_sceneSelection = selected < 0 ? 0 : static_cast<size_t>(selected);
                         app->ShowInspectorSelection();
                     }
                 }

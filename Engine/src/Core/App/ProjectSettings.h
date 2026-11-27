@@ -13,6 +13,15 @@ inline constexpr int MinMeshScale = 25;
 inline constexpr int DefaultMeshScale = 100;
 inline constexpr int MaxMeshScale = 150;
 inline constexpr int MaxMeshRotation = 180;
+inline constexpr size_t MaxSceneMeshes = 32;
+
+struct MeshSettings
+{
+    std::array<int, 2> position{};
+    int scale = DefaultMeshScale;
+    int rotation = 0;
+    bool operator==(const MeshSettings&) const = default;
+};
 
 struct ProjectSettings
 {
@@ -21,6 +30,7 @@ struct ProjectSettings
     std::array<int, 2> meshPosition{};
     int meshScale = DefaultMeshScale;
     int meshRotation = 0;
+    std::vector<MeshSettings> extraMeshes;
     bool operator==(const ProjectSettings&) const = default;
 };
 
@@ -28,5 +38,6 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings);
 bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting = true);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
-    const std::array<int, 2>& position, int scale, int rotation);
+    const std::array<int, 2>& position, int scale, int rotation,
+    const std::vector<MeshSettings>& extraMeshes);
 }

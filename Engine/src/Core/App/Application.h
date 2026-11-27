@@ -48,12 +48,13 @@ private:
     void RefreshConsole();
     void ReadInspectorValues();
     void ShowInspectorSelection();
+    void RefreshSceneList();
+    MeshSettings& SelectedMesh();
     struct SceneEdit
     {
         std::array<int, 3> tint;
-        std::array<int, 2> position;
-        int scale;
-        int rotation;
+        MeshSettings primary;
+        std::vector<MeshSettings> extra;
         bool operator==(const SceneEdit&) const = default;
     };
     SceneEdit CurrentSceneEdit() const;
@@ -78,7 +79,7 @@ private:
     HWND m_sceneList = nullptr;
     HWND m_inspectorTitle = nullptr;
     HWND m_inspectorReset = nullptr;
-    bool m_meshSelected = false;
+    size_t m_sceneSelection = 0;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;
     std::optional<SceneEdit> m_sliderEdit;
@@ -90,9 +91,8 @@ private:
     std::array<HWND, 4> m_inspectorSliders{};
     std::array<HWND, 4> m_inspectorLabels{};
     std::array<int, 3> m_backgroundTint{};
-    std::array<int, 2> m_meshPosition{};
-    int m_meshScale = DefaultMeshScale;
-    int m_meshRotation = 0;
+    MeshSettings m_primaryMesh;
+    std::vector<MeshSettings> m_extraMeshes;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     HMENU m_fileMenu = nullptr;

@@ -4,16 +4,21 @@
 
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace Hiro
 {
 using ClearColor = std::array<float, 4>;
-struct SceneFrame
+struct MeshDraw
 {
-    ClearColor background;
     std::array<float, 2> meshPosition{};
     float meshScale = 1.0f;
     float meshRotation = 0.0f;
+};
+struct SceneFrame
+{
+    ClearColor background;
+    std::vector<MeshDraw> meshes;
 };
 enum class GraphicsApi { Direct3D11, Direct3D12 };
 

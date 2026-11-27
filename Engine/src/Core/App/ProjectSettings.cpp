@@ -65,6 +65,7 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     constexpr std::string_view positionKey = "mesh_position=";
     constexpr std::string_view scaleKey = "mesh_scale=";
     constexpr std::string_view rotationKey = "mesh_rotation=";
+    constexpr std::string_view extraKey = "mesh=";
     bool hasTint = false;
     bool hasPosition = false;
     bool hasScale = false;
@@ -97,6 +98,15 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.meshRotation = rotation[0];
             hasRotation = true;
         }
+        else if (field.starts_with(extraKey) && loaded.extraMeshes.size() < MaxSceneMeshes - 1)
+        {
+            std::array<int, 4> values{};
+            if (!ParseComponents(field.substr(extraKey.size()), values, -MaxMeshRotation, MaxMeshRotation) ||
+                std::abs(values[0]) > MaxPositionPercent || std::abs(values[1]) > MaxPositionPercent ||
+                values[2] < MinMeshScale || values[2] > MaxMeshScale)
+                return false;
+            loaded.extraMeshes.push_back({{values[0], values[1]}, values[2], values[3]});
+        }
         else
             return false;
     }
@@ -123,6 +133,8 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << ',' << settings.backgroundTint[2] << "\nmesh_position="
          << settings.meshPosition[0] << ',' << settings.meshPosition[1]
          << "\nmesh_scale=" << settings.meshScale << "\nmesh_rotation=" << settings.meshRotation << '\n';
+    for (const auto& mesh : settings.extraMeshes)
+        file << "mesh=" << mesh.position[0] << ',' << mesh.position[1] << ',' << mesh.scale << ',' << mesh.rotation << '\n';
     file.close();
     if (!file)
     {
@@ -153,9 +165,18 @@ ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint)
 }
 
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
-    const std::array<int, 2>& position, int scale, int rotation)
+    const std::array<int, 2>& position, int scale, int rotation, const std::vector<MeshSettings>& extraMeshes)
 {
-    return {ApplyBackgroundTint(color, tint), {position[0] / 100.0f, position[1] / 100.0f},
-        scale / 100.0f, rotation * (std::numbers::pi_v<float> / 180.0f)};
+    SceneFrame frame{ApplyBackgroundTint(color, tint)};
+    frame.meshes.reserve(extraMeshes.size() + 1);
+    const auto append = [&](const MeshSettings& mesh)
+    {
+        frame.meshes.push_back({{mesh.position[0] / 100.0f, mesh.position[1] / 100.0f},
+            mesh.scale / 100.0f, mesh.rotation * (std::numbers::pi_v<float> / 180.0f)});
+    };
+    append({position, scale, rotation});
+    for (const auto& mesh : extraMeshes)
+        append(mesh);
+    return frame;
 }
 }
