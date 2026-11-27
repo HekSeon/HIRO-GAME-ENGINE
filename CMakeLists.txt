@@ -22,8 +22,16 @@ set_source_files_properties(${SHADERS} PROPERTIES HEADER_FILE_ONLY TRUE)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${SOURCES} ${HEADERS} ${SHADERS})
 list(REMOVE_ITEM SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Engine/src/Scripting/ManagedGame.cpp")
 
+# Embed the shared HLSL so editor and standalone launches work from any directory.
+set(BASIC_VS "${CMAKE_CURRENT_SOURCE_DIR}/Engine/shaders/basic_vs.hlsl")
+set(BASIC_PS "${CMAKE_CURRENT_SOURCE_DIR}/Engine/shaders/basic_ps.hlsl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BASIC_VS}" "${BASIC_PS}")
+file(READ "${BASIC_VS}" HIRO_BASIC_VS)
+file(READ "${BASIC_PS}" HIRO_BASIC_PS)
+configure_file(cmake/BasicShaderSource.h.in generated/BasicShaderSource.h @ONLY)
+
 add_executable(${PROJECT_NAME} WIN32 ${SOURCES} ${HEADERS} ${SHADERS})
-target_include_directories(${PROJECT_NAME} PRIVATE Engine/src Game/Native)
+target_include_directories(${PROJECT_NAME} PRIVATE Engine/src Game/Native "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE $<$<CONFIG:Debug>:_DEBUG>)
 
 # Both Direct3D backends use DXGI for their swap chains.

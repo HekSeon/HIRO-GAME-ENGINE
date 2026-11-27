@@ -23,6 +23,7 @@ public:
 private:
     static constexpr UINT BufferCount = 2;
     bool WaitForGpu();
+    bool CreatePreviewPipeline();
 
     Microsoft::WRL::ComPtr<ID3D12Device> m_device;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_queue;
@@ -32,6 +33,12 @@ private:
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_targets;
     Microsoft::WRL::ComPtr<ID3D12Resource> m_buffers[BufferCount];
     Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pipeline;
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_vertices;
+    D3D12_VERTEX_BUFFER_VIEW m_vertexView{};
+    D3D12_VIEWPORT m_viewport{};
+    D3D12_RECT m_scissor{};
     HANDLE m_fenceEvent = nullptr;
     UINT64 m_fenceValue = 0;
     UINT m_descriptorSize = 0;

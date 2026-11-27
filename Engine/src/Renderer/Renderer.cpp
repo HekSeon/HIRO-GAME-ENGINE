@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include "BasicShaders.h"
 #include "Core/Log.h"
 #include "D3D12Renderer.h"
 #include "Graphics/D3D11Device.h"
@@ -19,6 +20,11 @@ private:
     D3D11Device m_device;
     SwapChain m_swapChain;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_backBufferView;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> m_vertices;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
+    Microsoft::WRL::ComPtr<ID3D11InputLayout> m_layout;
+    D3D11_VIEWPORT m_viewport{};
 };
 
 bool D3D11Renderer::Initialize(HWND window)
@@ -31,14 +37,51 @@ bool D3D11Renderer::Initialize(HWND window)
             m_swapChain.Get()->GetBuffer(0, IID_PPV_ARGS(&backBuffer))))
         return false;
 
-    // The view gives Direct3D access to the back buffer that Present displays.
-    return CheckHResult("ID3D11Device::CreateRenderTargetView", m_device.GetDevice()->CreateRenderTargetView(
-        backBuffer.Get(), nullptr, &m_backBufferView));
+    D3D11_TEXTURE2D_DESC size{};
+    backBuffer->GetDesc(&size);
+    m_viewport = {0, 0, static_cast<float>(size.Width), static_cast<float>(size.Height), 0, 1};
+
+    auto* device = m_device.GetDevice();
+    Microsoft::WRL::ComPtr<ID3DBlob> vertex, pixel;
+    if (!CheckHResult("ID3D11Device::CreateRenderTargetView",
+            device->CreateRenderTargetView(backBuffer.Get(), nullptr, &m_backBufferView)) ||
+        !CompileBasicShaders(vertex, pixel))
+        return false;
+
+    constexpr D3D11_INPUT_ELEMENT_DESC elements[]{
+        {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(PreviewVertex, color), D3D11_INPUT_PER_VERTEX_DATA, 0}
+    };
+    D3D11_BUFFER_DESC buffer{};
+    buffer.ByteWidth = sizeof(PreviewTriangle);
+    buffer.Usage = D3D11_USAGE_IMMUTABLE;
+    buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    const D3D11_SUBRESOURCE_DATA initial{PreviewTriangle, 0, 0};
+    return CheckHResult("ID3D11Device::CreateVertexShader", device->CreateVertexShader(
+            vertex->GetBufferPointer(), vertex->GetBufferSize(), nullptr, &m_vertexShader)) &&
+        CheckHResult("ID3D11Device::CreatePixelShader", device->CreatePixelShader(
+            pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr, &m_pixelShader)) &&
+        CheckHResult("ID3D11Device::CreateInputLayout", device->CreateInputLayout(
+            elements, 2, vertex->GetBufferPointer(), vertex->GetBufferSize(), &m_layout)) &&
+        CheckHResult("ID3D11Device::CreateBuffer (vertices)", device->CreateBuffer(&buffer, &initial, &m_vertices));
 }
 
 bool D3D11Renderer::Render(const ClearColor& color)
 {
-    m_device.GetDeviceContext()->ClearRenderTargetView(m_backBufferView.Get(), color.data());
+    auto* context = m_device.GetDeviceContext();
+    auto* target = m_backBufferView.Get();
+    auto* vertices = m_vertices.Get();
+    constexpr UINT stride = sizeof(PreviewVertex);
+    constexpr UINT offset = 0;
+    context->ClearRenderTargetView(target, color.data());
+    context->OMSetRenderTargets(1, &target, nullptr);
+    context->RSSetViewports(1, &m_viewport);
+    context->IASetInputLayout(m_layout.Get());
+    context->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
+    context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
+    context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
+    context->Draw(3, 0);
     return m_swapChain.Present();
 }
 }

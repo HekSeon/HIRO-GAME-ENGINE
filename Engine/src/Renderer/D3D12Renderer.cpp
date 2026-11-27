@@ -1,6 +1,8 @@
 #include "D3D12Renderer.h"
+#include "BasicShaders.h"
 #include "Core/Log.h"
 
+#include <cstring>
 #include <utility>
 
 using Microsoft::WRL::ComPtr;
@@ -57,6 +59,11 @@ bool D3D12Renderer::Initialize(HWND window)
         m_device->CreateRenderTargetView(m_buffers[index].Get(), nullptr, target);
         target.ptr += m_descriptorSize;
     }
+    const auto size = m_buffers[0]->GetDesc();
+    m_viewport = {0, 0, static_cast<float>(size.Width), static_cast<float>(size.Height), 0, 1};
+    m_scissor = {0, 0, static_cast<LONG>(size.Width), static_cast<LONG>(size.Height)};
+    if (!CreatePreviewPipeline())
+        return false;
 
     if (!CheckHResult("ID3D12Device::CreateCommandAllocator",
             m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_allocator))) ||
@@ -77,10 +84,76 @@ bool D3D12Renderer::Initialize(HWND window)
     return true;
 }
 
+bool D3D12Renderer::CreatePreviewPipeline()
+{
+    ComPtr<ID3DBlob> vertex, pixel, signature;
+    D3D12_ROOT_SIGNATURE_DESC root{};
+    root.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    if (!CompileBasicShaders(vertex, pixel) ||
+        !CheckHResult("D3D12SerializeRootSignature", D3D12SerializeRootSignature(
+            &root, D3D_ROOT_SIGNATURE_VERSION_1, &signature, nullptr)) ||
+        !CheckHResult("ID3D12Device::CreateRootSignature", m_device->CreateRootSignature(
+            0, signature->GetBufferPointer(), signature->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature))))
+        return false;
+
+    constexpr D3D12_INPUT_ELEMENT_DESC elements[]{
+        {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(PreviewVertex, color),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}
+    };
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline{};
+    pipeline.pRootSignature = m_rootSignature.Get();
+    pipeline.VS = {vertex->GetBufferPointer(), vertex->GetBufferSize()};
+    pipeline.PS = {pixel->GetBufferPointer(), pixel->GetBufferSize()};
+    pipeline.InputLayout = {elements, 2};
+    pipeline.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    pipeline.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
+    pipeline.RasterizerState.DepthClipEnable = TRUE;
+    pipeline.BlendState.RenderTarget[0] = {FALSE, FALSE, D3D12_BLEND_ONE, D3D12_BLEND_ZERO,
+        D3D12_BLEND_OP_ADD, D3D12_BLEND_ONE, D3D12_BLEND_ZERO, D3D12_BLEND_OP_ADD,
+        D3D12_LOGIC_OP_NOOP, D3D12_COLOR_WRITE_ENABLE_ALL};
+    pipeline.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    pipeline.SampleMask = UINT_MAX;
+    pipeline.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pipeline.NumRenderTargets = 1;
+    pipeline.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+    pipeline.SampleDesc.Count = 1;
+    if (!CheckHResult("ID3D12Device::CreateGraphicsPipelineState",
+            m_device->CreateGraphicsPipelineState(&pipeline, IID_PPV_ARGS(&m_pipeline))))
+        return false;
+
+    // The preview geometry is small and static, so its vertex buffer can stay in an upload heap.
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+    heap.CreationNodeMask = 1;
+    heap.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC resource{};
+    resource.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    resource.Width = sizeof(PreviewTriangle);
+    resource.Height = 1;
+    resource.DepthOrArraySize = 1;
+    resource.MipLevels = 1;
+    resource.SampleDesc.Count = 1;
+    resource.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    if (!CheckHResult("ID3D12Device::CreateCommittedResource (vertices)", m_device->CreateCommittedResource(
+            &heap, D3D12_HEAP_FLAG_NONE, &resource, D3D12_RESOURCE_STATE_GENERIC_READ,
+            nullptr, IID_PPV_ARGS(&m_vertices))))
+        return false;
+
+    constexpr D3D12_RANGE noCpuReads{0, 0};
+    void* mapped = nullptr;
+    if (!CheckHResult("Map vertex buffer", m_vertices->Map(0, &noCpuReads, &mapped)))
+        return false;
+    std::memcpy(mapped, PreviewTriangle, sizeof(PreviewTriangle));
+    m_vertices->Unmap(0, nullptr);
+    m_vertexView = {m_vertices->GetGPUVirtualAddress(), sizeof(PreviewTriangle), sizeof(PreviewVertex)};
+    return true;
+}
+
 bool D3D12Renderer::Render(const ClearColor& color)
 {
     if (!CheckHResult("ID3D12CommandAllocator::Reset", m_allocator->Reset()) ||
-        !CheckHResult("ID3D12GraphicsCommandList::Reset", m_commands->Reset(m_allocator.Get(), nullptr)))
+        !CheckHResult("ID3D12GraphicsCommandList::Reset", m_commands->Reset(m_allocator.Get(), m_pipeline.Get())))
         return false;
 
     const UINT index = m_swapChain->GetCurrentBackBufferIndex();
@@ -96,6 +169,13 @@ bool D3D12Renderer::Render(const ClearColor& color)
     transition.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
     m_commands->ResourceBarrier(1, &transition);
     m_commands->ClearRenderTargetView(target, color.data(), 0, nullptr);
+    m_commands->SetGraphicsRootSignature(m_rootSignature.Get());
+    m_commands->OMSetRenderTargets(1, &target, FALSE, nullptr);
+    m_commands->RSSetViewports(1, &m_viewport);
+    m_commands->RSSetScissorRects(1, &m_scissor);
+    m_commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_commands->IASetVertexBuffers(0, 1, &m_vertexView);
+    m_commands->DrawInstanced(3, 1, 0, 0);
     std::swap(transition.Transition.StateBefore, transition.Transition.StateAfter);
     m_commands->ResourceBarrier(1, &transition);
     if (!CheckHResult("ID3D12GraphicsCommandList::Close", m_commands->Close()))
