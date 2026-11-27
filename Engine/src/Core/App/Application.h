@@ -34,6 +34,7 @@ private:
     std::filesystem::path AssetDirectory() const;
     void OpenSelectedAssetFolder();
     void ShowNewScriptMenu();
+    void ImportAsset();
     void CreateScript(bool managed);
     bool CreateConsolePanel();
     enum class ProjectDialog { Open, New, SaveAs };

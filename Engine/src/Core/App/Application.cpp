@@ -32,7 +32,7 @@ enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
-    UndoScene, RedoScene, SaveProjectAs
+    UndoScene, RedoScene, SaveProjectAs, ImportAssetFile
 };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
@@ -180,6 +180,7 @@ void Application::UpdateProjectControls()
     EnableMenuItem(m_fileMenu, Save, MF_BYCOMMAND | (hasProject ? MF_ENABLED : MF_GRAYED));
     EnableWindow(GetDlgItem(m_window, RefreshAssetList), hasProject);
     EnableWindow(GetDlgItem(m_window, NewScriptMenu), hasProject);
+    EnableWindow(GetDlgItem(m_window, ImportAssetFile), hasProject);
 }
 
 bool Application::SaveCurrentProject()
@@ -298,7 +299,10 @@ bool Application::CreateAssetsPanel()
 {
     constexpr int top = ToolbarHeight + ViewportHeight;
     m_assetLocation = CreateWindowExW(0, L"STATIC", L"Assets", WS_CHILD | WS_VISIBLE | SS_ENDELLIPSIS,
-        10, top + 4, AssetsWidth - 242, 21, m_window, nullptr, m_instance, nullptr);
+        10, top + 4, AssetsWidth - 310, 21, m_window, nullptr, m_instance, nullptr);
+    const HWND import = CreateWindowExW(0, L"BUTTON", L"Import...", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        AssetsWidth - 292, top + 2, 62, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ImportAssetFile)), m_instance, nullptr);
     m_assetUp = CreateWindowExW(0, L"BUTTON", L"Up", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
         AssetsWidth - 224, top + 2, 44, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetUp)), m_instance, nullptr);
@@ -312,7 +316,7 @@ bool Application::CreateAssetsPanel()
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
         10, top + 25, AssetsWidth - 20, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(AssetList)), m_instance, nullptr);
-    if (!m_assetLocation || !m_assetUp || !refresh || !newScript || !m_assets)
+    if (!m_assetLocation || !import || !m_assetUp || !refresh || !newScript || !m_assets)
     {
         LogError("Could not create the assets panel.");
         return false;
@@ -374,6 +378,58 @@ void Application::ShowNewScriptMenu()
     DestroyMenu(menu);
     if (command)
         HandleCommand(command);
+}
+
+void Application::ImportAsset()
+{
+    if (m_projectPath.empty())
+        return;
+
+    std::wstring filename(32768, L'\0');
+    const auto initialDirectory = m_projectPath.parent_path();
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = m_window;
+    dialog.lpstrTitle = L"Import Asset";
+    dialog.lpstrInitialDir = initialDirectory.c_str();
+    dialog.lpstrFilter = L"All files\0*.*\0";
+    dialog.lpstrFile = filename.data();
+    dialog.nMaxFile = static_cast<DWORD>(filename.size());
+    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&dialog))
+    {
+        if (const auto error = CommDlgExtendedError(); error != 0)
+            LogError(std::format("Could not open the asset picker (0x{:08X}).", error).c_str());
+        return;
+    }
+
+    const std::filesystem::path source(filename.c_str());
+    const auto directory = AssetDirectory();
+    std::error_code error;
+    std::filesystem::create_directory(directory, error);
+    if (error)
+    {
+        LogError("Could not create the project's Assets folder.");
+        return;
+    }
+
+    // The copy operation itself checks for collisions, including files created while the picker was open.
+    const auto destination = directory / source.filename();
+    if (!CopyFileW(source.c_str(), destination.c_str(), TRUE))
+    {
+        const DWORD failure = GetLastError();
+        LogWin32Error("Import asset", failure);
+        const wchar_t* message = failure == ERROR_FILE_EXISTS || failure == ERROR_ALREADY_EXISTS
+            ? L"An asset with that name already exists in this folder."
+            : L"Could not import the asset. See the console for details.";
+        MessageBoxW(m_window, message, L"Hiro", MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    RefreshAssets();
+    SendMessageW(m_assets, LB_SELECTSTRING, static_cast<WPARAM>(-1),
+        reinterpret_cast<LPARAM>(source.filename().c_str()));
+    LogInfo("Asset imported.");
 }
 
 void Application::CreateScript(bool managed)
@@ -816,6 +872,9 @@ void Application::HandleCommand(UINT command)
         return;
     case NewScriptMenu:
         ShowNewScriptMenu();
+        return;
+    case ImportAssetFile:
+        ImportAsset();
         return;
     case NewCSharpScript:
     case NewCppScript:
