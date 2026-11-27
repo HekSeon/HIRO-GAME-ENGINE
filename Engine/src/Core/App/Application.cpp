@@ -32,7 +32,7 @@ enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
     RefreshAssetList, NewScriptMenu, NewCSharpScript, NewCppScript, AssetList, AssetUp, Open, SceneList, NewProject,
-    UndoScene, RedoScene
+    UndoScene, RedoScene, SaveProjectAs
 };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
@@ -116,6 +116,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(file, MF_STRING, Open, L"&Open Project...");
     AppendMenuW(file, MF_STRING, Save, L"&Save Project");
     AppendMenuW(file, MF_STRING, NewProject, L"&New Project...");
+    AppendMenuW(file, MF_STRING, SaveProjectAs, L"Save Project &As...");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, Exit, L"E&xit");
     AppendMenuW(graphics, MF_STRING, SelectDx11, L"DirectX 11");
@@ -208,23 +209,25 @@ bool Application::ConfirmProjectChange()
     return answer == IDNO || (answer == IDYES && SaveCurrentProject());
 }
 
-void Application::ChooseProject(bool create)
+void Application::ChooseProject(ProjectDialog action)
 {
+    const bool open = action == ProjectDialog::Open;
+    const bool saveAs = action == ProjectDialog::SaveAs;
     std::wstring filename(32768, L'\0');
     const auto initialDirectory = m_projectPath.parent_path();
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = m_window;
     dialog.lpstrFilter = L"Hiro Projects (*.hiro)\0*.hiro\0";
-    dialog.lpstrTitle = create ? L"New Hiro Project" : L"Open Hiro Project";
+    dialog.lpstrTitle = open ? L"Open Hiro Project" : saveAs ? L"Save Hiro Project As" : L"New Hiro Project";
     dialog.lpstrDefExt = L"hiro";
     dialog.lpstrFile = filename.data();
     dialog.lpstrInitialDir = initialDirectory.empty() ? nullptr : initialDirectory.c_str();
     dialog.nMaxFile = static_cast<DWORD>(filename.size());
     dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!create)
+    if (open)
         dialog.Flags |= OFN_FILEMUSTEXIST;
-    if (!(create ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)))
+    if (!(open ? GetOpenFileNameW(&dialog) : GetSaveFileNameW(&dialog)))
     {
         if (const auto error = CommDlgExtendedError(); error != 0)
             LogError(std::format("Could not open the project picker (0x{:08X}).", error).c_str());
@@ -233,19 +236,23 @@ void Application::ChooseProject(bool create)
 
     const std::filesystem::path path(filename.c_str());
     ProjectSettings settings;
-    if (path.extension() != L".hiro" || (!create && !LoadProject(path, settings)))
+    if (path.extension() != L".hiro" || (open && !LoadProject(path, settings)))
     {
         LogError("Expected a valid .hiro project path.");
         MessageBoxW(m_window, L"Choose a valid .hiro project path.", L"Hiro", MB_OK | MB_ICONERROR);
         return;
     }
-    if ((!create && path == m_projectPath) || !ConfirmProjectChange())
+    if ((open && path == m_projectPath) || (!saveAs && !ConfirmProjectChange()))
         return;
 
-    // A new project starts with standard scene values and the current graphics backend.
-    if (create)
+    if (!open)
     {
         settings.graphicsApi = m_api;
+        if (saveAs)
+        {
+            settings.backgroundTint = m_backgroundTint;
+            settings.meshPosition = m_meshPosition;
+        }
         if (!SaveProject(path, settings, false))
         {
             MessageBoxW(m_window, L"Could not create the project. Choose an unused file name in a writable folder.",
@@ -260,8 +267,18 @@ void Application::ChooseProject(bool create)
         LogError("Could not initialize graphics for the selected project.");
         return;
     }
+    const bool sameAssetRoot = path.parent_path() == m_projectPath.parent_path();
     m_projectPath = path;
     m_savedSettings = settings;
+    if (saveAs)
+    {
+        if (!sameAssetRoot)
+            m_assetFolder.clear();
+        UpdateProjectControls();
+        RefreshAssets();
+        LogInfo("Project saved to a new file.");
+        return;
+    }
     m_assetFolder.clear();
     m_undo.clear();
     m_redo.clear();
@@ -274,7 +291,7 @@ void Application::ChooseProject(bool create)
     HandleCommand(Stop);
     UpdateProjectControls();
     RefreshAssets();
-    LogInfo(create ? "Project created." : "Project opened.");
+    LogInfo(open ? "Project opened." : "Project created.");
 }
 
 bool Application::CreateAssetsPanel()
@@ -832,8 +849,13 @@ void Application::HandleCommand(UINT command)
             PostQuitMessage(0);
         return;
     case Open:
+        ChooseProject(ProjectDialog::Open);
+        return;
     case NewProject:
-        ChooseProject(command == NewProject);
+        ChooseProject(ProjectDialog::New);
+        return;
+    case SaveProjectAs:
+        ChooseProject(ProjectDialog::SaveAs);
         return;
     case Save:
         if (!m_projectPath.empty())

@@ -36,7 +36,8 @@ private:
     void ShowNewScriptMenu();
     void CreateScript(bool managed);
     bool CreateConsolePanel();
-    void ChooseProject(bool create);
+    enum class ProjectDialog { Open, New, SaveAs };
+    void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
     bool ConfirmProjectChange();
     void UpdateProjectControls();
