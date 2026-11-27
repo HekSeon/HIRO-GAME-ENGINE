@@ -2,7 +2,9 @@
 #include "Core/Log.h"
 
 #include <commctrl.h>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace Hiro
 {
@@ -16,11 +18,12 @@ constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
 constexpr int ConsoleHeight = 112;
+constexpr int AssetsWidth = 420;
 constexpr UINT ConsoleId = 200;
 constexpr int ConsoleRowHeight = 17;
 constexpr COLORREF ConsoleBackground = RGB(23, 25, 29);
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
-enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save };
+enum Command : UINT { Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetTint, Save, RefreshAssetList };
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
 {
@@ -137,7 +140,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     }
 
     UpdateTransport();
-    if (!CreateScenePanels() || !CreateConsolePanel() || !SelectGraphicsApi(settings.graphicsApi))
+    if (!CreateScenePanels() || !CreateAssetsPanel() || !CreateConsolePanel() ||
+        !SelectGraphicsApi(settings.graphicsApi))
         return false;
 
     if (!m_projectPath.empty())
@@ -146,16 +150,77 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     return true;
 }
 
+bool Application::CreateAssetsPanel()
+{
+    constexpr int top = ToolbarHeight + ViewportHeight;
+    const HWND label = CreateWindowExW(0, L"STATIC", L"Assets", WS_CHILD | WS_VISIBLE,
+        10, top + 4, 120, 21, m_window, nullptr, m_instance, nullptr);
+    const HWND refresh = CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        AssetsWidth - 80, top + 2, 70, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(RefreshAssetList)), m_instance, nullptr);
+    m_assets = CreateWindowExW(0, L"LISTBOX", nullptr,
+        WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT,
+        10, top + 25, AssetsWidth - 20, ConsoleHeight - 32, m_window, nullptr, m_instance, nullptr);
+    if (!label || !refresh || !m_assets)
+    {
+        LogError("Could not create the assets panel.");
+        return false;
+    }
+    EnableWindow(refresh, !m_projectPath.empty());
+    RefreshAssets();
+    return true;
+}
+
+std::filesystem::path Application::AssetDirectory() const
+{
+    return m_projectPath.parent_path() / L"Assets";
+}
+
+void Application::RefreshAssets()
+{
+    std::vector<std::wstring> entries;
+    if (m_projectPath.empty())
+        entries.emplace_back(L"Open a .hiro project to browse assets.");
+    else
+    {
+        // Keep paths relative to the project, regardless of the engine's working directory.
+        std::error_code error;
+        std::filesystem::directory_iterator item(AssetDirectory(), error);
+        const std::filesystem::directory_iterator end;
+        for (; !error && item != end; item.increment(error))
+        {
+            auto name = item->path().filename().wstring();
+            if (item->is_directory(error))
+                name += L"/";
+            if (!error)
+                entries.push_back(std::move(name));
+        }
+        if (error && error != std::errc::no_such_file_or_directory)
+        {
+            LogError("Could not read the project's Assets folder.");
+            entries = {L"Could not read Assets."};
+        }
+        else if (entries.empty())
+            entries.emplace_back(L"No assets yet.");
+        else
+            std::ranges::sort(entries);
+    }
+    SendMessageW(m_assets, LB_RESETCONTENT, 0, 0);
+    for (const auto& entry : entries)
+        SendMessageW(m_assets, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(entry.c_str()));
+}
+
 bool Application::CreateConsolePanel()
 {
     constexpr int top = ToolbarHeight + ViewportHeight;
-    constexpr int inset = 10;
+    constexpr int left = AssetsWidth + 10;
+    constexpr int width = EditorWidth - left - 10;
     const HWND label = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
-        inset, top + 4, EditorWidth - 2 * inset, 21, m_window, nullptr, m_instance, nullptr);
+        left, top + 4, width, 21, m_window, nullptr, m_instance, nullptr);
     m_console = CreateWindowExW(0, L"LISTBOX", nullptr,
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED |
         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
-        inset, top + 25, EditorWidth - 2 * inset, ConsoleHeight - 32, m_window,
+        left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
     if (!label || !m_console)
     {
@@ -362,6 +427,9 @@ void Application::HandleCommand(UINT command)
 {
     switch (command)
     {
+    case RefreshAssetList:
+        RefreshAssets();
+        return;
     case Play:
         if (m_playback != Playback::Playing)
         {

@@ -25,6 +25,9 @@ private:
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
     bool CreateScenePanels();
+    bool CreateAssetsPanel();
+    void RefreshAssets();
+    std::filesystem::path AssetDirectory() const;
     bool CreateConsolePanel();
     void RefreshConsole();
     void UpdateBackgroundTint();
@@ -38,6 +41,7 @@ private:
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
     HWND m_console = nullptr;
+    HWND m_assets = nullptr;
     std::uint64_t m_logRevision = 0;
     std::array<HWND, 3> m_tintSliders{};
     std::array<HWND, 3> m_tintLabels{};
