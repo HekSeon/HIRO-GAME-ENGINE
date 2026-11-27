@@ -30,6 +30,8 @@ constexpr int TransportButtonWidth = 76;
 constexpr int TransportButtonSpacing = 6;
 constexpr int TransportWidth = 3 * TransportButtonWidth + 2 * TransportButtonSpacing;
 constexpr int ConsoleHeight = 112;
+constexpr int MinBottomPanelHeight = 84;
+constexpr int MinContentHeight = 320;
 constexpr int EditorHeight = ToolbarHeight + ViewportHeight + ConsoleHeight;
 constexpr int MinEditorWidth = 800;
 constexpr int MinEditorHeight = 520;
@@ -143,6 +145,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_sceneWidth = SceneWidth;
     m_inspectorWidth = InspectorWidth;
     m_assetsWidth = AssetsWidth;
+    m_bottomPanelHeight = ConsoleHeight;
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
@@ -340,11 +343,13 @@ void Application::LayoutEditor()
         ReleaseCapture();
     const int clientWidth = client.right;
     const int horizontal = clientWidth - EditorWidth;
-    const int vertical = client.bottom - EditorHeight;
+    const int bottomHeight = BottomPanelHeight(client.bottom);
+    const int bottomDelta = bottomHeight - ConsoleHeight;
+    const int bottomTop = client.bottom - bottomHeight;
     const int sceneWidth = (std::min)(m_sceneWidth, clientWidth - m_inspectorWidth - MinViewportWidth);
     const int inspectorLeft = clientWidth - m_inspectorWidth;
     const int assetsDelta = AssetsPanelWidth(clientWidth) - AssetsWidth;
-    const int contentHeight = ViewportHeight + vertical;
+    const int contentHeight = bottomTop - ToolbarHeight - DividerWidth;
     for (const auto& control : m_layout)
     {
         const HWND child = control.window;
@@ -355,13 +360,15 @@ void Application::LayoutEditor()
         int height = original.bottom - original.top;
         if (y >= ToolbarHeight + ViewportHeight)
         {
-            y += vertical;
+            y += bottomTop - ToolbarHeight - ViewportHeight;
             if (child == m_assets || child == m_assetLocation)
                 width += assetsDelta;
             else
                 x += assetsDelta;
             if (child == m_console)
                 width += horizontal - assetsDelta;
+            if (child == m_assets || child == m_console)
+                height += bottomDelta;
         }
         else if (y >= ToolbarHeight)
         {
@@ -393,7 +400,7 @@ void Application::LayoutEditor()
     SetWindowPos(m_previewStatus, nullptr, statusLeft, 12, (std::max)(0, clientWidth - 15 - statusLeft),
         22, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight, inspectorLeft - sceneWidth,
-        ViewportHeight + vertical, SWP_NOZORDER | SWP_NOACTIVATE);
+        contentHeight, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(m_window, nullptr, TRUE);
 }
 
@@ -402,14 +409,22 @@ int Application::AssetsPanelWidth(int clientWidth) const
     return std::clamp(m_assetsWidth, 330, (std::max)(330, (std::min)(700, clientWidth - 350)));
 }
 
+int Application::BottomPanelHeight(int clientHeight) const
+{
+    const int maximum = (std::max)(MinBottomPanelHeight, clientHeight - ToolbarHeight - DividerWidth - MinContentHeight);
+    return std::clamp(m_bottomPanelHeight, MinBottomPanelHeight, maximum);
+}
+
 Application::PanelDivider Application::DividerAt(POINT point) const
 {
     RECT client{};
     GetClientRect(m_window, &client);
     const int width = client.right;
-    const int bottom = client.bottom - ConsoleHeight;
+    const int bottom = client.bottom - BottomPanelHeight(client.bottom);
     const int scene = (std::min)(m_sceneWidth, width - m_inspectorWidth - MinViewportWidth);
     const int inspector = width - m_inspectorWidth;
+    if (point.y >= bottom - DividerWidth && point.y < bottom)
+        return PanelDivider::Bottom;
     if (point.y >= bottom && std::abs(point.x - AssetsPanelWidth(width)) <= DividerWidth / 2)
         return PanelDivider::Assets;
     if (point.y >= ToolbarHeight && point.y < bottom)
@@ -434,9 +449,10 @@ bool Application::HandlePanelResize(UINT message, LPARAM lParam)
     {
         GetCursorPos(&point);
         ScreenToClient(m_window, &point);
-        if (m_activeDivider == PanelDivider::None && DividerAt(point) == PanelDivider::None)
+        const auto divider = m_activeDivider == PanelDivider::None ? DividerAt(point) : m_activeDivider;
+        if (divider == PanelDivider::None)
             return false;
-        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+        SetCursor(LoadCursorW(nullptr, divider == PanelDivider::Bottom ? IDC_SIZENS : IDC_SIZEWE));
         return true;
     }
 
@@ -449,9 +465,14 @@ bool Application::HandlePanelResize(UINT message, LPARAM lParam)
         if (m_activeDivider == PanelDivider::None)
             return false;
         const int scene = (std::min)(m_sceneWidth, width - m_inspectorWidth - MinViewportWidth);
-        const int divider = m_activeDivider == PanelDivider::Scene ? scene :
-            m_activeDivider == PanelDivider::Inspector ? width - m_inspectorWidth : AssetsPanelWidth(width);
-        m_dividerGrabOffset = point.x - divider;
+        if (m_activeDivider == PanelDivider::Bottom)
+            m_dividerGrabOffset = point.y - (client.bottom - BottomPanelHeight(client.bottom));
+        else
+        {
+            const int divider = m_activeDivider == PanelDivider::Scene ? scene :
+                m_activeDivider == PanelDivider::Inspector ? width - m_inspectorWidth : AssetsPanelWidth(width);
+            m_dividerGrabOffset = point.x - divider;
+        }
         SetCapture(m_window);
         return true;
     }
@@ -471,6 +492,10 @@ bool Application::HandlePanelResize(UINT message, LPARAM lParam)
     case PanelDivider::Assets:
         m_assetsWidth = divider;
         m_assetsWidth = AssetsPanelWidth(width);
+        break;
+    case PanelDivider::Bottom:
+        m_bottomPanelHeight = client.bottom - point.y + m_dividerGrabOffset;
+        m_bottomPanelHeight = BottomPanelHeight(client.bottom);
         break;
     default:
         break;
@@ -1938,13 +1963,14 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         if (app && !app->m_layout.empty())
         {
             const int width = bounds.right;
-            const int bottom = bounds.bottom - ConsoleHeight;
+            const int bottom = bounds.bottom - app->BottomPanelHeight(bounds.bottom);
             const int scene = (std::min)(app->m_sceneWidth, width - app->m_inspectorWidth - MinViewportWidth);
             const int inspector = width - app->m_inspectorWidth;
             const int assets = app->AssetsPanelWidth(width);
             const RECT guides[]{
-                {scene - 6, ToolbarHeight, scene - 3, bottom},
-                {inspector + 3, ToolbarHeight, inspector + 6, bottom},
+                {scene - 6, ToolbarHeight, scene - 3, bottom - DividerWidth},
+                {inspector + 3, ToolbarHeight, inspector + 6, bottom - DividerWidth},
+                {0, bottom - 6, bounds.right, bottom - 3},
                 {assets - 1, bottom, assets + 2, bounds.bottom}
             };
             SetDCBrushColor(dc, HighContrastEnabled() ? GetSysColor(COLOR_BTNTEXT) : RGB(81, 78, 74));

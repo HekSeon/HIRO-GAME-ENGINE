@@ -86,9 +86,10 @@ private:
     void UpdateTransport() const;
     void CaptureLayout();
     void LayoutEditor();
-    enum class PanelDivider { None, Scene, Inspector, Assets };
+    enum class PanelDivider { None, Scene, Inspector, Assets, Bottom };
     PanelDivider DividerAt(POINT point) const;
     int AssetsPanelWidth(int clientWidth) const;
+    int BottomPanelHeight(int clientHeight) const;
     bool HandlePanelResize(UINT message, LPARAM lParam);
 
     HWND m_window = nullptr;
@@ -112,6 +113,7 @@ private:
     int m_sceneWidth{};
     int m_inspectorWidth{};
     int m_assetsWidth{};
+    int m_bottomPanelHeight{};
     int m_dividerGrabOffset = 0;
     HWND m_assets = nullptr;
     HWND m_assetLocation = nullptr;
