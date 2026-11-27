@@ -634,6 +634,33 @@ bool Application::LaunchSavedProject(const std::filesystem::path& executable)
 
 namespace
 {
+void ReportBuildDiagnostics(const std::filesystem::path& path)
+{
+    std::ifstream input(path);
+    std::vector<std::string> reported;
+    for (std::string line; reported.size() < 24 && std::getline(input, line);)
+    {
+        const auto start = line.find_first_not_of(" \t\r");
+        if (start == std::string::npos)
+            continue;
+        line.erase(0, start);
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+
+        // MSVC and the C# compiler include a file and location before the severity.
+        const bool error = line.find(": error ") != std::string::npos ||
+            line.find(": fatal error ") != std::string::npos || line.starts_with("CMake Error");
+        const bool warning = line.find(": warning ") != std::string::npos || line.starts_with("CMake Warning");
+        if ((!error && !warning) || std::ranges::find(reported, line) != reported.end())
+            continue;
+        reported.push_back(line);
+        if (error)
+            LogError(line.c_str());
+        else
+            LogWarning(line.c_str());
+    }
+}
+
 HRESULT CALLBACK BuildProgress(HWND window, UINT notification, WPARAM button, LPARAM, LONG_PTR data)
 {
     const auto process = reinterpret_cast<HANDLE>(data);
@@ -717,6 +744,8 @@ bool Application::PrepareEditorPlay()
         ShowBuildState(BuildState::Failed);
         const auto log = output / L"build.log";
         LogError("Gameplay build failed. Preview was not started.");
+        ReportBuildDiagnostics(log);
+        RefreshConsole();
         const auto message = std::format(L"Preview build failed. See the build log:\n{}", log.native());
         MessageBoxW(m_window, message.c_str(), L"Hiro", MB_OK | MB_ICONERROR);
         return false;
@@ -734,6 +763,8 @@ bool Application::PrepareEditorPlay()
     const auto currentBuild = std::filesystem::last_write_time(stamp, currentStampError);
     const auto success = !stampError && !currentStampError && priorBuild == currentBuild ?
         BuildState::Cached : BuildState::Succeeded;
+    if (success == BuildState::Succeeded)
+        ReportBuildDiagnostics(output / L"build.log");
     if (fingerprint.empty() || !executable)
     {
         ShowBuildState(BuildState::Failed);
