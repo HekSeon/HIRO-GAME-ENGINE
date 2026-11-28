@@ -124,6 +124,8 @@ private:
     void UpdateTransport() const;
     void CaptureLayout();
     void LayoutEditor();
+    void LoadPanelLayout();
+    void SavePanelLayout() const;
     enum class PanelDivider { None, Scene, Inspector, Assets, Bottom };
     PanelDivider DividerAt(POINT point) const;
     int AssetsPanelWidth(int clientWidth) const;

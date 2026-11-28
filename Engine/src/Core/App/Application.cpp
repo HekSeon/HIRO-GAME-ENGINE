@@ -46,6 +46,12 @@ constexpr int EditorHeight = ToolbarHeight + ViewportHeight + ConsoleHeight;
 constexpr int MinEditorWidth = 800;
 constexpr int MinEditorHeight = 520;
 constexpr int AssetsWidth = 420;
+constexpr int MinSceneWidth = 120;
+constexpr int MaxSceneWidth = 320;
+constexpr int MinInspectorWidth = 180;
+constexpr int MaxInspectorWidth = 380;
+constexpr int MinAssetsWidth = 330;
+constexpr int MaxAssetsWidth = 700;
 constexpr int DividerWidth = 10;
 constexpr float MoveHandleLength = 54.0f;
 constexpr float MoveHandleHitWidth = 8.0f;
@@ -60,6 +66,19 @@ constexpr COLORREF EditorAccent = RGB(248, 179, 73);
 constexpr UINT LogoId = 201;
 constexpr UINT BuildStatusId = 202;
 constexpr wchar_t EditorVersion[] = L"Hiro v" HIRO_VERSION;
+
+std::filesystem::path EditorLayoutPath()
+{
+    const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+    if (size == 0)
+        return {};
+    std::wstring directory(size, L'\0');
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", directory.data(), size);
+    if (length == 0 || length >= size)
+        return {};
+    directory.resize(length);
+    return std::filesystem::path(directory) / L"Hiro" / L"EditorLayout.ini";
+}
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
 constexpr std::array<const wchar_t*, 4> TransformLabels{L"X", L"Y", L"Scale", L"Rotation"};
 enum Command : UINT
@@ -172,6 +191,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_inspectorWidth = InspectorWidth;
     m_assetsWidth = AssetsWidth;
     m_bottomPanelHeight = ConsoleHeight;
+    LoadPanelLayout();
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
     m_savedSettings = settings;
@@ -481,9 +501,41 @@ void Application::LayoutEditor()
     InvalidateRect(m_window, nullptr, TRUE);
 }
 
+void Application::LoadPanelLayout()
+{
+    const auto path = EditorLayoutPath();
+    if (path.empty())
+        return;
+    const auto read = [&](const wchar_t* key, int fallback)
+    {
+        return static_cast<int>(GetPrivateProfileIntW(L"Panels", key, fallback, path.c_str()));
+    };
+    m_sceneWidth = std::clamp(read(L"SceneWidth", SceneWidth), MinSceneWidth, MaxSceneWidth);
+    m_inspectorWidth = std::clamp(read(L"InspectorWidth", InspectorWidth), MinInspectorWidth, MaxInspectorWidth);
+    m_assetsWidth = std::clamp(read(L"AssetsWidth", AssetsWidth), MinAssetsWidth, MaxAssetsWidth);
+    // The effective height is clamped against the current window in BottomPanelHeight.
+    m_bottomPanelHeight = (std::max)(read(L"BottomHeight", ConsoleHeight), MinBottomPanelHeight);
+}
+
+void Application::SavePanelLayout() const
+{
+    const auto path = EditorLayoutPath();
+    if (path.empty())
+        return;
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    auto values = std::format(L"SceneWidth={}|InspectorWidth={}|AssetsWidth={}|BottomHeight={}|",
+        m_sceneWidth, m_inspectorWidth, m_assetsWidth, m_bottomPanelHeight);
+    // Win32 writes the section in one operation. Entries and the final entry use null terminators.
+    std::replace(values.begin(), values.end(), L'|', L'\0');
+    if (error || !WritePrivateProfileSectionW(L"Panels", values.c_str(), path.c_str()))
+        LogWarning("Could not save the editor panel layout.");
+}
+
 int Application::AssetsPanelWidth(int clientWidth) const
 {
-    return std::clamp(m_assetsWidth, 330, (std::max)(330, (std::min)(700, clientWidth - 350)));
+    return std::clamp(m_assetsWidth, MinAssetsWidth,
+        (std::max)(MinAssetsWidth, (std::min)(MaxAssetsWidth, clientWidth - 350)));
 }
 
 int Application::BottomPanelHeight(int clientHeight) const
@@ -518,6 +570,8 @@ bool Application::HandlePanelResize(UINT message, LPARAM lParam)
 {
     if (message == WM_CAPTURECHANGED)
     {
+        if (m_activeDivider != PanelDivider::None)
+            SavePanelLayout();
         m_activeDivider = PanelDivider::None;
         return false;
     }
@@ -560,11 +614,13 @@ bool Application::HandlePanelResize(UINT message, LPARAM lParam)
     switch (m_activeDivider)
     {
     case PanelDivider::Scene:
-        m_sceneWidth = std::clamp(divider, 120, (std::max)(120, (std::min)(320, width - m_inspectorWidth - MinViewportWidth)));
+        m_sceneWidth = std::clamp(divider, MinSceneWidth,
+            (std::max)(MinSceneWidth, (std::min)(MaxSceneWidth, width - m_inspectorWidth - MinViewportWidth)));
         break;
     case PanelDivider::Inspector:
-        m_inspectorWidth = std::clamp(width - divider, 180,
-            (std::max)(180, (std::min)(380, width - m_sceneWidth - MinViewportWidth)));
+        m_inspectorWidth = std::clamp(width - divider, MinInspectorWidth,
+            (std::max)(MinInspectorWidth, (std::min)(MaxInspectorWidth,
+                (std::max)(m_inspectorWidth, width - m_sceneWidth - MinViewportWidth))));
         break;
     case PanelDivider::Assets:
         m_assetsWidth = divider;
