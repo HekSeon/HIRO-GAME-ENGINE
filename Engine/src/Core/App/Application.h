@@ -86,6 +86,7 @@ private:
     void RefreshConsole(bool force = false);
     void CopyConsole();
     void ReadInspectorValues();
+    void ApplyInspectorNumber(std::size_t index);
     void ShowInspectorSelection();
     void SetSelectedTint(COLORREF tint);
     void RefreshSceneList();
@@ -189,6 +190,7 @@ private:
     bool m_consoleErrorsOnly = false;
     std::array<HWND, 4> m_inspectorSliders{};
     std::array<HWND, 4> m_inspectorLabels{};
+    std::array<HWND, 4> m_inspectorNumbers{};
     std::array<int, 3> m_backgroundTint{};
     MeshSettings m_primaryMesh;
     std::vector<MeshSettings> m_extraMeshes;

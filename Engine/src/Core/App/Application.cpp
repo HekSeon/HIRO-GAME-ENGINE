@@ -73,7 +73,8 @@ enum Command : UINT
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
-    ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList
+    ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
+    InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -314,7 +315,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_previewStatus = CreateWindowExW(0, L"STATIC", EditorVersion, WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
         EditorWidth - 335, 12, 320, 22, m_window, nullptr, instance, nullptr);
     m_buildStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
-        EditorWidth - 335, 22, 320, 17, m_window, reinterpret_cast<HMENU>(BuildStatusId), instance, nullptr);
+        EditorWidth - 335, 22, 320, 17, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(BuildStatusId)), instance, nullptr);
     const HWND logo = CreateWindowExW(0, L"STATIC", L"HE", WS_CHILD | WS_VISIBLE | SS_CENTER,
         8, 12, 32, 22, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(LogoId)), instance, nullptr);
     if (!m_play || !m_pause || !m_stop || !m_previewStatus || !m_buildStatus || !logo)
@@ -427,7 +428,8 @@ void Application::LayoutEditor()
             if (x >= SceneWidth + ViewportWidth)
             {
                 x += inspectorLeft - SceneWidth - ViewportWidth;
-                if (child == m_removeScript || std::ranges::find(m_keyCaptureButtons, child) != m_keyCaptureButtons.end())
+                if (child == m_removeScript || std::ranges::find(m_keyCaptureButtons, child) != m_keyCaptureButtons.end() ||
+                    std::ranges::find(m_inspectorNumbers, child) != m_inspectorNumbers.end())
                     x += m_inspectorWidth - InspectorWidth;
                 else if (std::ranges::find(m_playerFieldLabels, child) == m_playerFieldLabels.end())
                     width += m_inspectorWidth - InspectorWidth;
@@ -1577,14 +1579,17 @@ bool Application::CreateScenePanels()
     {
         const int y = panelTop + 59 + static_cast<int>(channel) * 58;
         m_inspectorLabels[channel] = create(L"STATIC", L"", SS_LEFT,
-            inspectorLeft, y, InspectorWidth - 20, 22);
+            inspectorLeft, y, InspectorWidth - 76, 22);
+        m_inspectorNumbers[channel] = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+            inspectorLeft + InspectorWidth - 72, y, 52, 20, InspectorNumberX + static_cast<UINT>(channel));
         m_inspectorSliders[channel] = create(TRACKBAR_CLASSW, nullptr, TBS_HORZ | TBS_NOTICKS,
             inspectorLeft, y + 22, InspectorWidth - 20, 28);
-        if (!m_inspectorLabels[channel] || !m_inspectorSliders[channel])
+        if (!m_inspectorLabels[channel] || !m_inspectorSliders[channel] || !m_inspectorNumbers[channel])
         {
             LogError("Could not create a background tint control.");
             return false;
         }
+        SendMessageW(m_inspectorNumbers[channel], EM_SETLIMITTEXT, 5, 0);
     }
     ShowInspectorSelection();
     return true;
@@ -1691,6 +1696,7 @@ void Application::ShowInspectorSelection()
     // Both properties reuse the controls, but retain separate values in project state.
     ShowWindow(m_inspectorLabels.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
     ShowWindow(m_inspectorSliders.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
+    ShowWindow(m_inspectorNumbers.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
     const size_t count = m_sceneSelection != 0 ? m_inspectorSliders.size() : m_backgroundTint.size();
     for (size_t index = 0; index < count; ++index)
     {
@@ -1795,10 +1801,33 @@ void Application::ReadInspectorValues()
             SelectedMesh().rotation = value;
         else
             SelectedMesh().position[index] = value;
-        const auto label = std::format(L"{}  {}{}", m_sceneSelection != 0 ? TransformLabels[index] : ColorChannels[index],
-            value, index == m_inspectorSliders.size() - 1 ? L"\u00B0" : L"%");
+        const auto label = std::format(L"{} ({})", m_sceneSelection != 0 ? TransformLabels[index] : ColorChannels[index],
+            index == m_inspectorSliders.size() - 1 ? L"\u00B0" : L"%");
         SetWindowTextW(m_inspectorLabels[index], label.c_str());
+        SetWindowTextW(m_inspectorNumbers[index], std::to_wstring(value).c_str());
     }
+}
+
+void Application::ApplyInspectorNumber(std::size_t index)
+{
+    if (IsPreviewActive() || (m_sceneSelection == 0 && index >= m_backgroundTint.size()))
+        return;
+    wchar_t text[8]{};
+    GetWindowTextW(m_inspectorNumbers[index], text, static_cast<int>(std::size(text)));
+    wchar_t* end = nullptr;
+    const long value = std::wcstol(text, &end, 10);
+    const auto current = SendMessageW(m_inspectorSliders[index], TBM_GETPOS, 0, 0);
+    if (end == text || *end != L'\0' || value == current)
+    {
+        SetWindowTextW(m_inspectorNumbers[index], std::to_wstring(current).c_str());
+        return;
+    }
+    const auto previous = CurrentSceneEdit();
+    const auto minimum = SendMessageW(m_inspectorSliders[index], TBM_GETRANGEMIN, 0, 0);
+    const auto maximum = SendMessageW(m_inspectorSliders[index], TBM_GETRANGEMAX, 0, 0);
+    SendMessageW(m_inspectorSliders[index], TBM_SETPOS, TRUE, std::clamp<LRESULT>(value, minimum, maximum));
+    ReadInspectorValues();
+    RecordSceneEdit(previous);
 }
 
 Application::SceneEdit Application::CurrentSceneEdit() const
@@ -2142,6 +2171,15 @@ void Application::StartReloadedPreview()
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (message.message == WM_KEYDOWN && message.wParam == VK_RETURN)
+    {
+        const auto focused = std::ranges::find(m_inspectorNumbers, message.hwnd);
+        if (focused != m_inspectorNumbers.end())
+        {
+            ApplyInspectorNumber(static_cast<std::size_t>(focused - m_inspectorNumbers.begin()));
+            return true;
+        }
+    }
     if (m_cameraPanOrigin && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
     {
         m_camera.position = *m_cameraPanOrigin;
@@ -2725,6 +2763,9 @@ void Application::HandleCommand(UINT command)
 
 void Application::UpdateTransport() const
 {
+    for (const HWND number : m_inspectorNumbers)
+        if (number)
+            EnableWindow(number, m_playback == Playback::Stopped);
     if (m_inspectorPlayer)
         EnableWindow(m_inspectorPlayer, m_sceneSelection != m_playerMesh + 1 && m_playback == Playback::Stopped);
     if (m_inspectorGoal)
@@ -2959,6 +3000,11 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                         app->ApplyPlayerFields();
                     else if (HIWORD(wParam) == EN_SETFOCUS)
                         GameplayKeyboard.Clear();
+                }
+                else if (LOWORD(wParam) >= InspectorNumberX && LOWORD(wParam) <= InspectorNumberRotation)
+                {
+                    if (HIWORD(wParam) == EN_KILLFOCUS)
+                        app->ApplyInspectorNumber(LOWORD(wParam) - InspectorNumberX);
                 }
                 else if (LOWORD(wParam) == SceneList)
                 {

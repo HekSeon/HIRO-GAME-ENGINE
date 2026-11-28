@@ -1,4 +1,4 @@
-# Hiro v0.6.7
+# Hiro v0.6.8
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
@@ -10,6 +10,7 @@ Scroll over the viewport while editing to zoom the camera around the cursor. Sav
 Drag with the middle mouse button to pan, or press **Escape** during the gesture to cancel. **Window → Reset Camera View** returns to the default center and zoom.
 Select a mesh and press **Ctrl+F** to center and frame it in the viewport.
 The Viewport toolbar exposes **Grid**, **Snap**, and **Frame** next to the scene.
+Type exact transform or background tint values in the Inspector and press **Enter** to apply them. **Ctrl+Z** undoes the edit.
 Use **Window → Assets List View** to switch the Assets browser between cards and a compact list.
 Drag the vertical divider lines to resize the Scene, Inspector, Assets and Console panels.
 Drag the horizontal divider above Assets and Console to set the height of the bottom row.
