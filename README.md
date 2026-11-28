@@ -1,4 +1,6 @@
-# Hiro v0.7.8
+# Hiro v0.7.9
+
+Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
 Game code builds in the background. The toolbar shows build status, and compiler errors appear in Console.
 The Play build checks C++ helper headers under Assets. If sources change during compilation, press Play again to build the latest edits.

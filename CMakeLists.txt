@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(HIROEngine VERSION 0.7.8 LANGUAGES CXX)
+project(HIROEngine VERSION 0.7.9 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -95,6 +95,20 @@ if(HIRO_ENABLE_CSHARP)
 endif()
 
 if(BUILD_TESTING)
+    set(sample_project "${CMAKE_CURRENT_SOURCE_DIR}/SamplePlatformer/Sample.hiro")
     add_test(NAME GameplaySmoke COMMAND ${PROJECT_NAME} --script-smoke-test
-        --project "${CMAKE_CURRENT_SOURCE_DIR}/SamplePlatformer/Sample.hiro")
+        --project "${sample_project}")
+    set(render_backends dx11 dx12 opengl)
+    if(HIRO_ENABLE_VULKAN)
+        list(APPEND render_backends vulkan)
+    endif()
+    foreach(backend IN LISTS render_backends)
+        # Exercise both swap chain paths with the same scene and backend.
+        add_test(NAME RenderGame.${backend} COMMAND ${PROJECT_NAME}
+            --render-smoke-test --${backend} --project "${sample_project}")
+        add_test(NAME RenderEditor.${backend} COMMAND ${PROJECT_NAME}
+            --editor --render-smoke-test --${backend} --project "${sample_project}")
+        set_tests_properties(RenderGame.${backend} RenderEditor.${backend}
+            PROPERTIES LABELS graphics TIMEOUT 30 RESOURCE_LOCK hiro_graphics)
+    endforeach()
 endif()
