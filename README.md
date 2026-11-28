@@ -1,4 +1,4 @@
-# Hiro v0.9.6
+# Hiro v0.9.7
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -52,6 +52,8 @@ cmake --install build --config Release --prefix out/hiro
 ```
 
 A Release installation uses the Microsoft Visual C++ runtime. With C# enabled, it also requires the x64 .NET 10 runtime. Configure with `-DHIRO_ENABLE_CSHARP=OFF` to build without .NET.
+
+The installed editor uses its bundled `GameplaySDK` and keeps Play builds in `%LOCALAPPDATA%/Hiro/PreviewBuilds`. Install the Visual Studio C++ toolchain, Windows SDK, CMake and the x64 .NET 10 SDK to rebuild gameplay on another machine.
 
 ## Play the obstacle course
 

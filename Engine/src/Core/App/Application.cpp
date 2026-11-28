@@ -934,33 +934,74 @@ bool Application::PrepareEditorPlay(BuildAction action)
 {
     if (m_skipPreviewBuild || m_projectPath.empty())
         return true;
-    const std::filesystem::path source(HIRO_SOURCE_DIR);
+    std::filesystem::path source(HIRO_SOURCE_DIR);
+    auto cacheRoot = source / L"build/editor-preview";
+    bool installedSdk = false;
+    if (const auto executable = CurrentExecutable())
+    {
+        const auto sdk = executable->parent_path() / L"GameplaySDK";
+        if (GetFileAttributesW((sdk / L"cmake/BuildPreview.cmake").c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            installedSdk = true;
+            source = sdk;
+            const auto settings = EditorLayoutPath();
+            if (settings.empty())
+            {
+                LogError("Could not locate the user profile for the installed gameplay build cache.");
+                ShowBuildState(BuildState::Failed);
+                return false;
+            }
+            cacheRoot = settings.parent_path() / L"PreviewBuilds" / HIRO_VERSION /
+                std::format(L"{:x}", std::hash<std::filesystem::path>{}(sdk));
+        }
+    }
     const auto script = source / L"cmake/BuildPreview.cmake";
     if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        LogWarning("Gameplay SDK unavailable. Using the packaged gameplay modules.");
         return true;
+    }
 #ifdef HIRO_ENABLE_CSHARP
     constexpr auto csharp = L"ON";
 #else
     constexpr auto csharp = L"OFF";
 #endif
 #ifdef HIRO_ENABLE_VULKAN
-    constexpr auto vulkan = L"ON";
+    const auto vulkan = installedSdk ? L"OFF" : L"ON";
 #else
     constexpr auto vulkan = L"OFF";
 #endif
     const auto assets = std::filesystem::absolute(m_projectPath).parent_path().append(L"Assets").lexically_normal();
-    auto output = source / L"build/editor-preview" / std::format(L"ninja-cs-{}-vk-{}", csharp, vulkan);
+    auto output = cacheRoot / std::format(L"ninja-cs-{}-vk-{}", csharp, vulkan);
     // Keep each project's build and loaded gameplay fingerprint independent.
     if (assets != (source / L"SamplePlatformer/Assets").lexically_normal())
         output /= std::filesystem::path(L"projects") / std::format(L"{:x}", std::hash<std::filesystem::path>{}(assets));
     const auto stamp = output / L"source.sha256";
     std::error_code stampError;
     const auto priorBuild = std::filesystem::last_write_time(stamp, stampError);
+    std::filesystem::path cmake(HIRO_CMAKE_EXE);
+    if (GetFileAttributesW(cmake.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        const DWORD size = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+        std::wstring searchDirectories(size, L'\0');
+        std::wstring found(32768, L'\0');
+        const DWORD pathLength = size == 0 ? 0 : GetEnvironmentVariableW(L"PATH", searchDirectories.data(), size);
+        const DWORD length = pathLength == 0 || pathLength >= size ? 0 :
+            SearchPathW(searchDirectories.c_str(), L"cmake.exe", nullptr, static_cast<DWORD>(found.size()), found.data(), nullptr);
+        if (length == 0 || length >= found.size())
+        {
+            LogError("Install CMake and add it to PATH to build gameplay.");
+            ShowBuildState(BuildState::Failed);
+            return false;
+        }
+        found.resize(length);
+        cmake = found;
+    }
     auto command = std::format(L"\"{}\" \"-DSOURCE={}\" \"-DOUTPUT={}\" \"-DASSETS={}\" -DCSHARP={} -DVULKAN={} -P \"{}\"",
-        HIRO_CMAKE_EXE, source.native(), output.native(), assets.native(), csharp, vulkan, script.native());
+        cmake.native(), source.native(), output.native(), assets.native(), csharp, vulkan, script.native());
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
-    if (!CreateProcessW(HIRO_CMAKE_EXE, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+    if (!CreateProcessW(cmake.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
             nullptr, source.c_str(), &startup, &process))
     {
         LogWin32Error("Start preview build", GetLastError());

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(HIROEngine VERSION 0.9.6 LANGUAGES CXX)
+project(HIROEngine VERSION 0.9.7 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -91,6 +91,16 @@ install(FILES
     SamplePlatformer/Assets/Player.cpp SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cs
     SamplePlatformer/Assets/Goal.cpp SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cs
     DESTINATION Projects/SamplePlatformer/Assets)
+# Installed editors use this build tree to rebuild gameplay without the original checkout.
+install(FILES CMakeLists.txt DESTINATION GameplaySDK)
+install(DIRECTORY Engine cmake Game DESTINATION GameplaySDK
+    PATTERN "bin" EXCLUDE PATTERN "obj" EXCLUDE)
+install(FILES SamplePlatformer/Sample.hiro SamplePlatformer/MixedPlatformer.hiro
+    DESTINATION GameplaySDK/SamplePlatformer)
+install(FILES
+    SamplePlatformer/Assets/Player.cpp SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cs
+    SamplePlatformer/Assets/Goal.cpp SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cs
+    DESTINATION GameplaySDK/SamplePlatformer/Assets)
 
 include(CTest)
 if(HIRO_ENABLE_CSHARP)
