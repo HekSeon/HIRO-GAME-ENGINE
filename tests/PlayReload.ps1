@@ -85,6 +85,13 @@ try {
         (Has-Log '[INFO] Play started.')) { throw 'The failed build did not leave the editor stopped.' }
 
     [IO.File]::WriteAllText($player, $native)
+    [IO.File]::WriteAllText($goal, "#error HIRO_MANAGED_INTENTIONAL_TEST" + [Environment]::NewLine + $managed)
+    Send-Command 100
+    Wait-For 'managed build progress' { (Read-Status 202) -eq 'Building gameplay...' }
+    Wait-For 'managed build failure' { (Read-Status 202) -like 'Build failed*' -and [HiroPlayTest]::IsWindowEnabled($play) }
+    if (Has-Log '[INFO] Play started.') { throw 'Play started with invalid C# code.' }
+
+    [IO.File]::WriteAllText($goal, $managed)
     Send-Command 100
     Wait-For 'successful reload and Play' { Has-Log '[INFO] Play started.' }
     if ((Read-Status 202) -notlike 'Build succeeded*') { throw 'Expected a fresh build.' }
@@ -120,7 +127,7 @@ try {
     if ([HiroPlayTest]::FindWindow('HiroEditorWindow', "Hiro | $projectName") -ne $window) {
         throw 'The editor window changed during Play.'
     }
-    'Verified failed build, mixed-language reload, goal reach, cache reuse and the original editor window.'
+    'Verified C++ and C# build failures, mixed-language reload, goal reach, cache reuse and the original editor window.'
 } finally {
     if ($window -ne 0) { [void][HiroPlayTest]::PostMessageW($window, 0x10, 0, 0) }
     if (!$process.WaitForExit(3000)) { Stop-Process -Id $process.Id }
