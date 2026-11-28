@@ -1246,6 +1246,53 @@ void Application::OpenAssetFolder(const std::filesystem::path& fragment)
     RefreshAssets();
 }
 
+size_t Application::MeshAtViewportPoint(POINT cursor) const
+{
+    RECT bounds{};
+    GetClientRect(m_viewport, &bounds);
+    const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
+    if (!PtInRect(&scene, cursor))
+        return 0;
+    const auto hit = [&](const MeshSettings& mesh)
+    {
+        // Invert the render transform before testing the source vertices.
+        const auto& camera = ProjectCamera();
+        const float scale = mesh.scale / 100.0f;
+        const float u = ((2.0f * (cursor.x - scene.left) / (scene.right - scene.left) - 1.0f) /
+            camera.Zoom() + camera.Center(0) - mesh.position[0] / 100.0f) / scale;
+        const float v = ((1.0f - 2.0f * (cursor.y - scene.top) / (scene.bottom - scene.top)) /
+            camera.Zoom() + camera.Center(1) - mesh.position[1] / 100.0f) / scale;
+        const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
+        const float x = std::cos(angle) * u + std::sin(angle) * v;
+        const float y = -std::sin(angle) * u + std::cos(angle) * v;
+        const auto range = GetMeshRange(mesh.shape);
+        for (UINT offset = 0; offset < range.count; offset += 3)
+        {
+            const auto* vertices = PreviewVertices + range.first + offset;
+            bool inside = true;
+            for (size_t edge = 0; edge < 3; ++edge)
+            {
+                const auto& a = vertices[edge].position;
+                const auto& b = vertices[(edge + 1) % 3].position;
+                if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0.0f)
+                {
+                    inside = false;
+                    break;
+                }
+            }
+            if (inside)
+                return true;
+        }
+        return false;
+    };
+
+    // Last drawn meshes appear on top, so pick them first where objects overlap.
+    auto selected = m_extraMeshes.size() + 1;
+    while (selected > 0 && !hit(selected == 1 ? m_primaryMesh : m_extraMeshes[selected - 2]))
+        --selected;
+    return selected;
+}
+
 bool Application::IsPlayerDropTarget(POINT point) const
 {
     if (m_playback != Playback::Stopped || !IsPlatformer())
@@ -1265,6 +1312,13 @@ bool Application::IsPlayerDropTarget(POINT point) const
         return !HIWORD(row) && SendMessageW(m_sceneList, LB_GETITEMRECT, LOWORD(row), reinterpret_cast<LPARAM>(&item)) != LB_ERR &&
             PtInRect(&item, local) && SendMessageW(m_sceneList, LB_GETITEMDATA, LOWORD(row), 0) == static_cast<LRESULT>(target);
     }
+    RECT viewport{};
+    GetWindowRect(m_viewport, &viewport);
+    if (PtInRect(&viewport, point))
+    {
+        ScreenToClient(m_viewport, &point);
+        return MeshAtViewportPoint(point) == target;
+    }
     if (m_sceneSelection != target)
         return false;
     RECT inspector{}, script{};
@@ -1274,6 +1328,14 @@ bool Application::IsPlayerDropTarget(POINT point) const
     return PtInRect(&inspector, point);
 }
 
+void Application::ShowScriptDropHint(bool valid)
+{
+    const bool goal = m_draggedPlayerScript >= 2;
+    SetWindowTextW(m_previewStatus, m_draggedPlayerScript < 0 ? EditorVersion :
+        goal ? (valid ? L"Release to assign to Goal" : L"Drag to Goal") :
+        (valid ? L"Release to assign to Player" : L"Drag to Player"));
+}
+
 bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
 {
     if (m_draggedPlayerScript < 0)
@@ -1281,6 +1343,7 @@ bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
     if (message == WM_CAPTURECHANGED)
     {
         m_draggedPlayerScript = -1;
+        ShowScriptDropHint(false);
         return false;
     }
     if (message != WM_MOUSEMOVE && message != WM_LBUTTONUP)
@@ -1292,12 +1355,14 @@ bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
     if (message == WM_MOUSEMOVE)
     {
         SetCursor(LoadCursorW(nullptr, valid ? IDC_HAND : IDC_NO));
+        ShowScriptDropHint(valid);
         return true;
     }
 
     const bool goal = m_draggedPlayerScript >= 2;
     const bool managed = m_draggedPlayerScript % 2 == 1;
     m_draggedPlayerScript = -1;
+    ShowScriptDropHint(false);
     ReleaseCapture();
     if (valid)
     {
@@ -2268,41 +2333,7 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
         if (!PtInRect(&scene, cursor))
             return 0;
-        const auto hit = [&](const MeshSettings& mesh)
-        {
-            // Invert the render transform before testing the source vertices.
-            const auto& camera = app.ProjectCamera();
-            const float scale = mesh.scale / 100.0f;
-            const float u = ((2.0f * (cursor.x - scene.left) / (scene.right - scene.left) - 1.0f) /
-                camera.Zoom() + camera.Center(0) - mesh.position[0] / 100.0f) / scale;
-            const float v = ((1.0f - 2.0f * (cursor.y - scene.top) / (scene.bottom - scene.top)) /
-                camera.Zoom() + camera.Center(1) - mesh.position[1] / 100.0f) / scale;
-            const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
-            const float x = std::cos(angle) * u + std::sin(angle) * v;
-            const float y = -std::sin(angle) * u + std::cos(angle) * v;
-            const auto range = GetMeshRange(mesh.shape);
-            for (UINT offset = 0; offset < range.count; offset += 3)
-            {
-                const auto* vertices = PreviewVertices + range.first + offset;
-                bool inside = true;
-                for (size_t edge = 0; edge < 3; ++edge)
-                {
-                    const auto& a = vertices[edge].position;
-                    const auto& b = vertices[(edge + 1) % 3].position;
-                    if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0.0f)
-                    {
-                        inside = false;
-                        break;
-                    }
-                }
-                if (inside)
-                    return true;
-            }
-            return false;
-        };
-
-        // Last drawn meshes appear on top, so pick them first where objects overlap.
-        auto selected = app.m_extraMeshes.size() + 1;
+        size_t selected = 0;
         app.m_dragAxis = DragAxis::Free;
         if (app.m_sceneSelection != 0)
         {
@@ -2320,8 +2351,7 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         if (app.m_dragAxis != DragAxis::Free)
             selected = app.m_sceneSelection;
         else
-            while (selected > 0 && !hit(selected == 1 ? app.m_primaryMesh : app.m_extraMeshes[selected - 2]))
-                --selected;
+            selected = app.MeshAtViewportPoint(cursor);
         if (selected == 0)
             return 0;
         app.m_sceneSelection = selected;
@@ -2407,6 +2437,11 @@ void Application::StartReloadedPreview()
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (m_draggedPlayerScript >= 0 && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
+    {
+        ReleaseCapture();
+        return true;
+    }
     if (message.hwnd == m_assets && message.message == WM_KEYDOWN && message.wParam == VK_F2)
     {
         HandleCommand(RenameAssetFolderCommand);
@@ -3241,7 +3276,7 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
             return 0;
         }
         if (notification->hwndFrom == app->m_assets && notification->code == LVN_BEGINDRAG &&
-            app->IsPlatformer() && app->m_playback == Playback::Stopped && app->m_assetFolder.empty())
+            app->IsPlatformer() && app->m_playback == Playback::Stopped && !app->m_previewBuild && app->m_assetFolder.empty())
         {
             const int index = reinterpret_cast<const NMLISTVIEW*>(lParam)->iItem;
             if (index >= 0 && static_cast<size_t>(index) < app->m_visibleAssets.size())
@@ -3258,7 +3293,12 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                     app->m_draggedPlayerScript = 3;
 #endif
                 if (app->m_draggedPlayerScript >= 0)
+                {
                     SetCapture(window);
+                    if (GetCapture() != window)
+                        app->m_draggedPlayerScript = -1;
+                    app->ShowScriptDropHint(false);
+                }
             }
             return 0;
         }

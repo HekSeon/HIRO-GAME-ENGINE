@@ -1,4 +1,4 @@
-# Hiro v0.7.7
+# Hiro v0.7.8
 
 Game code builds in the background. The toolbar shows build status, and compiler errors appear in Console.
 The Play build checks C++ helper headers under Assets. If sources change during compilation, press Play again to build the latest edits.
@@ -20,6 +20,7 @@ Choose **BG: Edit** for a steady charcoal canvas or **BG: Game** to preview the 
 Type exact transform or background tint values in the Inspector and press **Enter** to apply them. **Ctrl+Z** undoes the edit.
 Use **Window → Assets List View** to switch the Assets browser between cards and a compact list.
 Use **New Folder** from the Assets context menu to make and open a subfolder.
+Drop a Player or Goal script onto its mesh in the viewport, its Scene row, or its selected Inspector. The toolbar shows when you can release the script. **Escape** cancels the drag.
 Select an Assets folder and press **F2** or choose **Rename Folder** to edit its name in place.
 Drag the vertical divider lines to resize the Scene, Inspector, Assets and Console panels.
 Drag the horizontal divider above Assets and Console to set the height of the bottom row.

@@ -58,6 +58,8 @@ private:
     void OpenSelectedAssetFolder();
     void OpenAssetFolder(const std::filesystem::path& fragment);
     bool IsPlayerDropTarget(POINT point) const;
+    size_t MeshAtViewportPoint(POINT cursor) const;
+    void ShowScriptDropHint(bool valid);
     bool HandlePlayerScriptDrag(UINT message, LPARAM lParam);
     void RefreshPlayerFields();
     void ReadPlayerFields();
