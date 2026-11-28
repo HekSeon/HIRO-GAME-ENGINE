@@ -1,4 +1,6 @@
-# Hiro v0.9.8
+# Hiro v0.9.9
+
+Run `./tests/PlayReload.ps1 -Editor <path-to-HIROEngine.exe>` from an interactive Windows desktop with C# build support to verify Play reload and cache behavior. The test creates its own project copy and captures the running scene.
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
