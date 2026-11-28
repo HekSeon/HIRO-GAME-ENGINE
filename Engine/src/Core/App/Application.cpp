@@ -114,15 +114,15 @@ bool HighContrastEnabled()
         (settings.dwFlags & HCF_HIGHCONTRASTON);
 }
 
-void DrawEditorButton(const DRAWITEMSTRUCT& item)
+void DrawEditorButton(const DRAWITEMSTRUCT& item, bool active)
 {
     const bool disabled = (item.itemState & ODS_DISABLED) != 0;
-    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+    const bool pressed = active || (item.itemState & ODS_SELECTED) != 0;
     const bool focused = (item.itemState & ODS_FOCUS) != 0;
     const bool highContrast = HighContrastEnabled();
-    const COLORREF fill = highContrast ? GetSysColor(COLOR_BTNFACE) :
+    const COLORREF fill = highContrast ? GetSysColor(active ? COLOR_HIGHLIGHT : COLOR_BTNFACE) :
         disabled ? RGB(40, 39, 41) : pressed ? RGB(95, 65, 27) : RGB(54, 45, 34);
-    const COLORREF text = highContrast ? GetSysColor(disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT) :
+    const COLORREF text = highContrast ? GetSysColor(active ? COLOR_HIGHLIGHTTEXT : disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT) :
         disabled ? RGB(151, 143, 133) : EditorAccent;
     SetDCBrushColor(item.hDC, fill);
     FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
@@ -927,8 +927,6 @@ bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem:
             reinterpret_cast<const char*>(path.c_str())).c_str());
         ReportBuildDiagnostics(log);
         m_consoleFilter.reset();
-        SetDlgItemTextW(m_window, ToggleConsoleErrors, L"Errors only");
-        SetDlgItemTextW(m_window, ToggleConsoleWarnings, L"Warnings");
         RefreshConsole(true);
         return false;
     }
@@ -1688,10 +1686,10 @@ bool Application::CreateConsolePanel()
         LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | LBS_NOSEL,
         left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
-    const HWND errors = CreateWindowExW(0, L"BUTTON", L"Errors only", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+    const HWND errors = CreateWindowExW(0, L"BUTTON", L"Errors: 0", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
         left + 126, top + 2, 72, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ToggleConsoleErrors)), m_instance, nullptr);
-    const HWND warnings = CreateWindowExW(0, L"BUTTON", L"Warnings", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+    const HWND warnings = CreateWindowExW(0, L"BUTTON", L"Warnings: 0", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
         left + 204, top + 2, 76, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ToggleConsoleWarnings)), m_instance, nullptr);
     const HWND copy = CreateWindowExW(0, L"BUTTON", L"Copy", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
@@ -1715,8 +1713,12 @@ void Application::RefreshConsole(bool force)
     // Replace the visible snapshot as one update to avoid repainting once per entry.
     SendMessageW(m_console, WM_SETREDRAW, FALSE, 0);
     SendMessageW(m_console, LB_RESETCONTENT, 0, 0);
+    unsigned errors = 0;
+    unsigned warnings = 0;
     for (const auto& entry : *history)
     {
+        errors += entry.level == LogLevel::Error;
+        warnings += entry.level == LogLevel::Warning;
         if (m_consoleFilter && entry.level != *m_consoleFilter)
             continue;
         const std::string line = LogPrefix(entry.level) + entry.message;
@@ -1737,6 +1739,10 @@ void Application::RefreshConsole(bool force)
         SendMessageW(m_console, LB_SETTOPINDEX, count - visibleRows, 0);
     SendMessageW(m_console, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(m_console, nullptr, TRUE);
+    SetDlgItemTextW(m_window, ToggleConsoleErrors, std::format(L"Errors: {}", errors).c_str());
+    SetDlgItemTextW(m_window, ToggleConsoleWarnings, std::format(L"Warnings: {}", warnings).c_str());
+    InvalidateRect(GetDlgItem(m_window, ToggleConsoleErrors), nullptr, FALSE);
+    InvalidateRect(GetDlgItem(m_window, ToggleConsoleWarnings), nullptr, FALSE);
 }
 
 void Application::CopyConsole()
@@ -2665,6 +2671,12 @@ bool Application::TestPreviewControls()
     const auto warnings = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
     if (warnings == 0 || warnings >= count)
         return false;
+    // A filter changes the visible rows, but both buttons still count the full history.
+    wchar_t errorsLabel[32]{}, warningsLabel[32]{};
+    GetDlgItemTextW(m_window, ToggleConsoleErrors, errorsLabel, static_cast<int>(std::size(errorsLabel)));
+    GetDlgItemTextW(m_window, ToggleConsoleWarnings, warningsLabel, static_cast<int>(std::size(warningsLabel)));
+    if (std::format(L"Errors: {}", errors) != errorsLabel || std::format(L"Warnings: {}", warnings) != warningsLabel)
+        return false;
     for (LRESULT index = 0; index < warnings; ++index)
         if (SendMessageW(m_console, LB_GETITEMDATA, index, 0) != static_cast<LRESULT>(LogLevel::Warning))
             return false;
@@ -2894,8 +2906,6 @@ void Application::HandleCommand(UINT command)
             m_consoleFilter.reset();
         else
             m_consoleFilter = level;
-        SetDlgItemTextW(m_window, ToggleConsoleErrors, m_consoleFilter == LogLevel::Error ? L"Show all" : L"Errors only");
-        SetDlgItemTextW(m_window, ToggleConsoleWarnings, m_consoleFilter == LogLevel::Warning ? L"Show all" : L"Warnings");
         RefreshConsole(true);
         return;
     }
@@ -3203,7 +3213,9 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
         if (item.CtlType == ODT_BUTTON)
         {
-            DrawEditorButton(item);
+            const bool active = app && ((item.CtlID == ToggleConsoleErrors && app->m_consoleFilter == LogLevel::Error) ||
+                (item.CtlID == ToggleConsoleWarnings && app->m_consoleFilter == LogLevel::Warning));
+            DrawEditorButton(item, active);
             return TRUE;
         }
     }

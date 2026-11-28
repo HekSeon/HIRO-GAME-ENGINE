@@ -1,9 +1,10 @@
-# Hiro v0.8.4
+# Hiro v0.8.5
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
 Game code builds in the background. The toolbar shows build status, and compiler errors appear in Console.
 Completed builds show the elapsed time. **Build up to date** means the existing build was reused.
+The Console filter buttons show total warnings and errors in the current log history. Click an active filter again to show all entries.
 The Play build checks C++ helper headers under Assets. If sources change during compilation, press Play again to build the latest edits.
 
 Play builds the open project's `Assets/Player.cpp`, `Goal.cpp`, `Player.cs` and `Goal.cs` entry points and uses the bundled equivalents for missing files. Native scripts can also provide `Player.h` and `Goal.h` in the same folder. Each project's preview keeps its own build cache.
