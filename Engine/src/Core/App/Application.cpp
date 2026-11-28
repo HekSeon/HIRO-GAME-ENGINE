@@ -114,6 +114,47 @@ bool HighContrastEnabled()
         (settings.dwFlags & HCF_HIGHCONTRASTON);
 }
 
+bool AddScriptIcon(HIMAGELIST icons, int size, const wchar_t* label, COLORREF color)
+{
+    const HDC screen = GetDC(nullptr);
+    if (!screen)
+        return false;
+    const HDC canvas = CreateCompatibleDC(screen);
+    const HBITMAP bitmap = CreateCompatibleBitmap(screen, size, size);
+    ReleaseDC(nullptr, screen);
+    bool added = false;
+    if (canvas && bitmap)
+    {
+        constexpr COLORREF mask = RGB(255, 0, 255);
+        auto previous = SelectObject(canvas, bitmap);
+        RECT bounds{0, 0, size, size};
+        const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+        SetDCBrushColor(canvas, mask);
+        FillRect(canvas, &bounds, brush);
+        InflateRect(&bounds, -1, -size / 6);
+        SetDCBrushColor(canvas, color);
+        FillRect(canvas, &bounds, brush);
+        SetBkMode(canvas, TRANSPARENT);
+        SetTextColor(canvas, RGB(24, 25, 29));
+        const HFONT font = CreateFontW(size / 2, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY, FF_SWISS, L"Segoe UI");
+        if (font)
+        {
+            const auto previousFont = SelectObject(canvas, font);
+            DrawTextW(canvas, label, -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(canvas, previousFont);
+            DeleteObject(font);
+        }
+        SelectObject(canvas, previous);
+        added = ImageList_AddMasked(icons, bitmap, mask) >= 0;
+    }
+    if (bitmap)
+        DeleteObject(bitmap);
+    if (canvas)
+        DeleteDC(canvas);
+    return added;
+}
+
 void DrawEditorButton(const DRAWITEMSTRUCT& item, bool active)
 {
     const bool disabled = (item.itemState & ODS_DISABLED) != 0;
@@ -1189,11 +1230,11 @@ bool Application::CreateAssetsPanel()
     {
         const bool useSmallIcons = index == 1;
         const int size = useSmallIcons ? 16 : 32;
-        const auto icons = ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 3, 0);
+        const auto icons = ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 4, 0);
         m_assetIcons[index] = icons;
         if (!icons)
             continue;
-        for (const auto id : {SIID_FOLDER, SIID_DOCNOASSOC, SIID_DOCASSOC})
+        for (const auto id : {SIID_FOLDER, SIID_DOCNOASSOC})
         {
             SHSTOCKICONINFO icon{sizeof(icon)};
             const bool loaded = SUCCEEDED(SHGetStockIconInfo(id, SHGSI_ICON | (useSmallIcons ? SHGSI_SMALLICON : SHGSI_LARGEICON), &icon));
@@ -1201,6 +1242,10 @@ bool Application::CreateAssetsPanel()
             if (loaded)
                 DestroyIcon(icon.hIcon);
         }
+        if (!AddScriptIcon(icons, size, L"C++", EditorAccent))
+            ImageList_AddIcon(icons, LoadIconW(nullptr, IDI_APPLICATION));
+        if (!AddScriptIcon(icons, size, L"C#", RGB(166, 156, 255)))
+            ImageList_AddIcon(icons, LoadIconW(nullptr, IDI_APPLICATION));
         ListView_SetImageList(m_assets, icons, useSmallIcons ? LVSIL_SMALL : LVSIL_NORMAL);
     }
     RefreshAssets();
@@ -1680,13 +1725,15 @@ void Application::RefreshAssets()
         if (!query.empty() && std::search(name.begin(), name.end(), query.begin(), query.end(),
                 [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); }) == name.end())
             continue;
-        const auto extension = entry.extension().wstring();
-        const bool script = extension == L".cs" || extension == L".cpp" || extension == L".h";
+        auto extension = entry.extension().wstring();
+        std::ranges::transform(extension, extension.begin(), [](wchar_t c) { return std::towlower(c); });
+        const bool native = extension == L".cpp" || extension == L".cc" || extension == L".cxx" ||
+            extension == L".h" || extension == L".hh" || extension == L".hpp" || extension == L".hxx" || extension == L".inl";
         LVITEMW card{};
         card.mask = LVIF_TEXT | LVIF_IMAGE;
         card.iItem = static_cast<int>(m_visibleAssets.size());
         card.pszText = name.data();
-        card.iImage = folder ? 0 : script ? 2 : 1;
+        card.iImage = folder ? 0 : extension == L".cs" ? 3 : native ? 2 : 1;
         if (ListView_InsertItem(m_assets, &card) >= 0)
             m_visibleAssets.push_back(entry);
     }
