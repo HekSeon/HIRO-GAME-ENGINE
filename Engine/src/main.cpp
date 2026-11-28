@@ -29,6 +29,7 @@ struct LaunchOptions
 {
     Hiro::ProjectSettings project;
     std::filesystem::path projectPath;
+    std::filesystem::path gameplayDirectory;
     bool editor = false;
     bool playOnStart = false;
     bool scriptSmokeTest = false;
@@ -59,6 +60,21 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
         const std::wstring_view argument = arguments[index];
         if (argument == L"--project")
             ++index;
+        else if (argument == L"--gameplay-dir")
+        {
+            std::error_code error;
+            if (++index == count)
+            {
+                Hiro::LogError("Expected a directory after --gameplay-dir.");
+                return false;
+            }
+            options.gameplayDirectory = std::filesystem::absolute(arguments[index], error);
+            if (error || !std::filesystem::is_directory(options.gameplayDirectory, error))
+            {
+                Hiro::LogError("Could not open the gameplay directory.");
+                return false;
+            }
+        }
         else if (argument == L"--dx11")
             options.project.graphicsApi = GraphicsApi::Direct3D11;
         else if (argument == L"--dx12")
@@ -133,11 +149,17 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 {
     Hiro::NativePlayerModule nativePlayer;
     const auto executable = Hiro::CurrentExecutable();
-    if (!executable || !nativePlayer.Load(executable->parent_path() / L"HiroNativePlayer.dll"))
+    if (!executable)
+        return 1;
+    const bool useBuiltModules = !options.gameplayDirectory.empty();
+    // Standalone play uses a private DLL copy so subsequent editor builds can still write the cache.
+    if (useBuiltModules ? !nativePlayer.Reload(options.gameplayDirectory / L"HiroNativePlayer.dll") :
+        !nativePlayer.Load(executable->parent_path() / L"HiroNativePlayer.dll"))
         return 1;
 #ifdef HIRO_ENABLE_CSHARP
     ManagedGame managedGame;
-    if (!managedGame.Initialize())
+    if (!managedGame.Initialize() ||
+        (useBuiltModules && !managedGame.Reload(options.gameplayDirectory / L"Managed/Hiro.Game.dll")))
     {
         Hiro::LogError("Could not load the HIRO C# gameplay assembly.");
         return 1;

@@ -72,11 +72,11 @@ private:
     void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
     void RunSavedProject();
-    bool PrepareEditorPlay(std::filesystem::path* exportBinaries = nullptr);
+    bool PrepareEditorPlay(std::filesystem::path* standaloneBinaries = nullptr);
     enum class BuildState { Idle, Building, Cached, Succeeded, Failed };
     void ShowBuildState(BuildState state);
     bool ZoomViewportAt(POINT screenPoint, int wheelDelta);
-    bool LaunchSavedProject(const std::filesystem::path& executable);
+    bool LaunchSavedProject(const std::filesystem::path& executable, const std::filesystem::path& gameplayBinaries);
     void ExportSavedProject();
     bool ChooseSavedVersion(const wchar_t* title);
     bool ConfirmProjectChange();

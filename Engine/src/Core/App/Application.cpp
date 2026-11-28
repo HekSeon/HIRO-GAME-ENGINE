@@ -645,14 +645,17 @@ void Application::RunSavedProject()
     if (!ChooseSavedVersion(L"Run Project"))
         return;
     const auto executable = CurrentExecutable();
-    if (executable)
-        LaunchSavedProject(*executable);
+    std::filesystem::path gameplayBinaries;
+    if (executable && PrepareEditorPlay(&gameplayBinaries) && LaunchSavedProject(*executable, gameplayBinaries))
+        LogInfo("Game launched in a separate window.");
 }
 
-bool Application::LaunchSavedProject(const std::filesystem::path& executable)
+bool Application::LaunchSavedProject(const std::filesystem::path& executable, const std::filesystem::path& gameplayBinaries)
 {
     // Pass the executable separately and quote paths so spaces survive Win32 argument parsing.
     auto commandLine = std::format(L"\"{}\" --project \"{}\"", executable.native(), m_projectPath.native());
+    if (!gameplayBinaries.empty())
+        commandLine += std::format(L" --gameplay-dir \"{}\"", gameplayBinaries.native());
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -725,7 +728,7 @@ void Application::ShowBuildState(BuildState state)
     RedrawWindow(m_buildStatus, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
 }
 
-bool Application::PrepareEditorPlay(std::filesystem::path* exportBinaries)
+bool Application::PrepareEditorPlay(std::filesystem::path* standaloneBinaries)
 {
     if (m_skipPreviewBuild || m_projectPath.empty())
         return true;
@@ -808,9 +811,9 @@ bool Application::PrepareEditorPlay(std::filesystem::path* exportBinaries)
         return false;
     }
     const auto binaries = output / L"bin";
-    if (exportBinaries)
+    if (standaloneBinaries)
     {
-        *exportBinaries = binaries;
+        *standaloneBinaries = binaries;
         ShowBuildState(success);
         return true;
     }
