@@ -210,6 +210,37 @@ void DrawConsoleLine(const DRAWITEMSTRUCT& item)
         DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(item.hDC, previousFont);
 }
+
+void DrawEditorListRow(const DRAWITEMSTRUCT& item)
+{
+    const bool selected = (item.itemState & ODS_SELECTED) != 0;
+    const bool highContrast = HighContrastEnabled();
+    const auto background = highContrast ? GetSysColor(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW) :
+        selected ? RGB(91, 67, 37) : ConsoleBackground;
+    SetDCBrushColor(item.hDC, background);
+    FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    if (item.itemID == static_cast<UINT>(-1))
+        return;
+    const auto length = SendMessageW(item.hwndItem, LB_GETTEXTLEN, item.itemID, 0);
+    if (length > 0)
+    {
+        std::wstring text(static_cast<size_t>(length) + 1, L'\0');
+        SendMessageW(item.hwndItem, LB_GETTEXT, item.itemID, reinterpret_cast<LPARAM>(text.data()));
+        SetBkMode(item.hDC, TRANSPARENT);
+        SetTextColor(item.hDC, highContrast ? GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT) :
+            selected ? EditorAccent : EditorText);
+        const auto font = reinterpret_cast<HFONT>(SendMessageW(item.hwndItem, WM_GETFONT, 0, 0));
+        const auto previousFont = SelectObject(item.hDC, font ? font : GetStockObject(DEFAULT_GUI_FONT));
+        RECT bounds = item.rcItem;
+        bounds.left += 5;
+        bounds.right -= 4;
+        DrawTextW(item.hDC, text.data(), static_cast<int>(length), &bounds,
+            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(item.hDC, previousFont);
+    }
+    if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT))
+        DrawFocusRect(item.hDC, &item.rcItem);
+}
 }
 
 Application::~Application()
@@ -1204,7 +1235,8 @@ bool Application::CreateAssetsPanel()
     m_assetUp = control(L"BUTTON", L"Up", BS_OWNERDRAW, 230, 2, 32, 22, AssetUp);
     m_assetSearch = control(L"EDIT", L"", WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL,
         267, 2, AssetsWidth - 277, 22, AssetSearch);
-    m_assetFolders = control(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
+    m_assetFolders = control(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY |
+        LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
         10, 27, 100, ConsoleHeight - 34, AssetFolders);
     m_assets = control(WC_LISTVIEWW, nullptr, WS_TABSTOP | WS_BORDER | LVS_ICON | LVS_AUTOARRANGE |
         LVS_SINGLESEL | LVS_SHAREIMAGELISTS | LVS_NOCOLUMNHEADER | LVS_EDITLABELS,
@@ -1881,7 +1913,8 @@ bool Application::CreateScenePanels()
         SceneWidth - 34, panelTop, 24, 22, OpenSceneAddMenu);
     m_sceneSearch = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         10, panelTop + 26, SceneWidth - 20, 22, SceneSearch);
-    m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
+    m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOTIFY |
+        LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
         10, panelTop + 52, SceneWidth - 20, 130, SceneList);
     m_nameField = create(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL,
         inspectorLeft, panelTop + 26, InspectorWidth - 86, 23);
@@ -3295,6 +3328,16 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
             DrawEditorButton(item, active);
             return TRUE;
         }
+    }
+    if (message == WM_MEASUREITEM && (wParam == SceneList || wParam == AssetFolders))
+    {
+        reinterpret_cast<MEASUREITEMSTRUCT*>(lParam)->itemHeight = 17;
+        return TRUE;
+    }
+    if (message == WM_DRAWITEM && (wParam == SceneList || wParam == AssetFolders))
+    {
+        DrawEditorListRow(*reinterpret_cast<const DRAWITEMSTRUCT*>(lParam));
+        return TRUE;
     }
     if (message == WM_DRAWITEM && wParam == ConsoleId)
     {
