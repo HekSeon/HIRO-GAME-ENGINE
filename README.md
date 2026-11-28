@@ -1,6 +1,7 @@
-# Hiro v0.7.6
+# Hiro v0.7.7
 
 Game code builds in the background. The toolbar shows build status, and compiler errors appear in Console.
+The Play build checks C++ helper headers under Assets. If sources change during compilation, press Play again to build the latest edits.
 
 Play builds the open project's `Assets/Player.cpp`, `Goal.cpp`, `Player.cs` and `Goal.cs` entry points and uses the bundled equivalents for missing files. Native scripts can also provide `Player.h` and `Goal.h` in the same folder. Each project's preview keeps its own build cache.
 
