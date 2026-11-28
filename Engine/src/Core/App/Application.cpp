@@ -75,7 +75,7 @@ enum Command : UINT
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
-    ToggleConsoleWarnings
+    ToggleConsoleWarnings, NewAssetFolder
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -1206,6 +1206,7 @@ void Application::ShowAssetMenu(POINT point)
     AppendMenuW(scripts, MF_STRING, NewCSharpScript, L"C# Script");
     AppendMenuW(scripts, MF_STRING, NewCppScript, L"C++ Script");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scripts), L"New Script");
+    AppendMenuW(menu, MF_STRING, NewAssetFolder, L"New Folder");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, RefreshAssetList, L"Refresh");
     AppendMenuW(menu, MF_STRING, ToggleAssetsList, m_assetsListView ? L"Show Asset Cards" : L"Show Asset List");
@@ -1263,6 +1264,35 @@ void Application::ImportAsset()
     RefreshAssets();
     SelectAsset(source.filename().wstring());
     LogInfo("Asset imported.");
+}
+
+void Application::CreateAssetFolder()
+{
+    if (m_projectPath.empty())
+        return;
+    if (!CheckAssetDirectory(true))
+    {
+        LogError("Could not open the project's Assets folder.");
+        return;
+    }
+    const auto directory = AssetDirectory();
+    for (int number = 1; number <= 1000; ++number)
+    {
+        const auto name = number == 1 ? std::wstring(L"New Folder") : std::format(L"New Folder {}", number);
+        if (CreateDirectoryW((directory / name).c_str(), nullptr))
+        {
+            OpenAssetFolder(m_assetFolder / name);
+            LogInfo("Asset folder created.");
+            return;
+        }
+        const DWORD failure = GetLastError();
+        if (failure != ERROR_ALREADY_EXISTS && failure != ERROR_FILE_EXISTS)
+        {
+            LogWin32Error("Create asset folder", failure);
+            return;
+        }
+    }
+    LogError("Could not find an available asset folder name.");
 }
 
 void Application::CreateAssetFile(AssetKind kind)
@@ -2465,6 +2495,9 @@ void Application::HandleCommand(UINT command)
     case NewAssetFile:
         CreateAssetFile(command == NewAssetFile ? AssetKind::Text :
             command == NewCSharpScript ? AssetKind::CSharp : AssetKind::Cpp);
+        return;
+    case NewAssetFolder:
+        CreateAssetFolder();
         return;
     case Play:
         if (m_playback != Playback::Playing)
