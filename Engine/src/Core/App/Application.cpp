@@ -171,19 +171,51 @@ void DrawEditorButton(const DRAWITEMSTRUCT& item, bool active)
         disabled ? RGB(72, 69, 70) : RGB(178, 121, 50));
     FrameRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
-    wchar_t label[80]{};
-    GetWindowTextW(item.hwndItem, label, static_cast<int>(std::size(label)));
-    SetBkMode(item.hDC, TRANSPARENT);
-    SetTextColor(item.hDC, text);
-    const auto font = SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
     RECT bounds = item.rcItem;
-    DrawTextW(item.hDC, label, -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (item.CtlID == Play || item.CtlID == Pause || item.CtlID == Stop)
+    {
+        // Keep the window text for assistive technology while painting the transport glyph.
+        const LONG x = (bounds.left + bounds.right) / 2;
+        const LONG y = (bounds.top + bounds.bottom) / 2;
+        const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+        SetDCBrushColor(item.hDC, text);
+        if (item.CtlID == Play)
+        {
+            const POINT triangle[]{{x - 5, y - 7}, {x + 7, y}, {x - 5, y + 7}};
+            const auto previousBrush = SelectObject(item.hDC, brush);
+            const auto previousPen = SelectObject(item.hDC, GetStockObject(NULL_PEN));
+            Polygon(item.hDC, triangle, static_cast<int>(std::size(triangle)));
+            SelectObject(item.hDC, previousPen);
+            SelectObject(item.hDC, previousBrush);
+        }
+        else if (item.CtlID == Pause)
+        {
+            const RECT left{x - 6, y - 6, x - 2, y + 6};
+            const RECT right{x + 2, y - 6, x + 6, y + 6};
+            FillRect(item.hDC, &left, brush);
+            FillRect(item.hDC, &right, brush);
+        }
+        else
+        {
+            const RECT square{x - 6, y - 6, x + 6, y + 6};
+            FillRect(item.hDC, &square, brush);
+        }
+    }
+    else
+    {
+        wchar_t label[80]{};
+        GetWindowTextW(item.hwndItem, label, static_cast<int>(std::size(label)));
+        SetBkMode(item.hDC, TRANSPARENT);
+        SetTextColor(item.hDC, text);
+        const auto font = SelectObject(item.hDC, GetStockObject(DEFAULT_GUI_FONT));
+        DrawTextW(item.hDC, label, -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(item.hDC, font);
+    }
     if (focused && !(item.itemState & ODS_NOFOCUSRECT))
     {
         InflateRect(&bounds, -3, -3);
         DrawFocusRect(item.hDC, &bounds);
     }
-    SelectObject(item.hDC, font);
 }
 
 void DrawConsoleLine(const DRAWITEMSTRUCT& item)
