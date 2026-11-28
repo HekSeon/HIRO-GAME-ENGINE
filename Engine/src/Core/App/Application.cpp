@@ -74,7 +74,7 @@ enum Command : UINT
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
-    InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation
+    InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -991,6 +991,7 @@ void Application::ChooseProject(ProjectDialog action)
     m_obstacles = settings.obstacleMask;
     m_goalMesh = settings.goalMesh;
     m_sceneSelection = 0;
+    SetWindowTextW(m_sceneSearch, L"");
     RefreshSceneList();
     ShowInspectorSelection();
     HandleCommand(Stop);
@@ -1125,7 +1126,9 @@ bool Application::IsPlayerDropTarget(POINT point) const
         POINT local = point;
         ScreenToClient(m_sceneList, &local);
         const auto row = SendMessageW(m_sceneList, LB_ITEMFROMPOINT, 0, MAKELPARAM(local.x, local.y));
-        return !HIWORD(row) && LOWORD(row) == target;
+        RECT item{};
+        return !HIWORD(row) && SendMessageW(m_sceneList, LB_GETITEMRECT, LOWORD(row), reinterpret_cast<LPARAM>(&item)) != LB_ERR &&
+            PtInRect(&item, local) && SendMessageW(m_sceneList, LB_GETITEMDATA, LOWORD(row), 0) == static_cast<LRESULT>(target);
     }
     if (m_sceneSelection != target)
         return false;
@@ -1174,7 +1177,7 @@ bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
             m_playerScriptRemoved = false;
             m_sceneSelection = m_playerMesh + 1;
         }
-        SendMessageW(m_sceneList, LB_SETCURSEL, m_sceneSelection, 0);
+        SyncSceneListSelection();
         ShowInspectorSelection();
         UpdateProjectControls();
         LogInfo(goal ? (managed ? "Assigned Goal.cs." : "Assigned Goal.cpp.") :
@@ -1523,12 +1526,14 @@ bool Application::CreateScenePanels()
     constexpr int panelTop = ToolbarHeight + 10;
     constexpr int inspectorLeft = SceneWidth + ViewportWidth + 10;
     const HWND sceneTitle = create(L"STATIC", L"Scene", SS_LEFT, 10, panelTop, SceneWidth - 20, 23);
+    m_sceneSearch = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+        10, panelTop + 26, SceneWidth - 20, 22, SceneSearch);
     m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
-        10, panelTop + 26, SceneWidth - 20, 130, SceneList);
+        10, panelTop + 52, SceneWidth - 20, 130, SceneList);
     m_nameField = create(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL,
-        10, panelTop + 164, SceneWidth - 20, 23);
+        10, panelTop + 190, SceneWidth - 20, 23);
     m_renameButton = create(L"BUTTON", L"Rename Mesh", BS_OWNERDRAW,
-        10, panelTop + 193, SceneWidth - 20, 25, RenameMesh);
+        10, panelTop + 219, SceneWidth - 20, 25, RenameMesh);
     const HWND inspectorTitle = create(L"STATIC", L"Inspector", SS_LEFT,
         inspectorLeft, panelTop, InspectorWidth - 20, 23);
     m_inspectorTitle = create(L"STATIC", L"Background tint", SS_LEFT,
@@ -1547,7 +1552,7 @@ bool Application::CreateScenePanels()
         panelTop + 360, InspectorWidth - 76, 22, PlayerScript);
     m_removeScript = create(L"BUTTON", L"Remove", BS_OWNERDRAW, inspectorLeft + InspectorWidth - 72,
         panelTop + 360, 52, 22, RemoveScript);
-    if (!sceneTitle || !m_sceneList || !m_nameField || !m_renameButton ||
+    if (!sceneTitle || !m_sceneList || !m_sceneSearch || !m_nameField || !m_renameButton ||
         !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
         !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal || !m_playerScript || !m_removeScript)
     {
@@ -1573,6 +1578,8 @@ bool Application::CreateScenePanels()
                 return false;
         }
     }
+    SendMessageW(m_sceneSearch, EM_SETCUEBANNER, FALSE, reinterpret_cast<LPARAM>(L"Search scene"));
+    SendMessageW(m_sceneSearch, EM_SETLIMITTEXT, 63, 0);
     RefreshSceneList();
 
     for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
@@ -1603,18 +1610,43 @@ MeshSettings& Application::SelectedMesh()
 void Application::RefreshSceneList()
 {
     m_sceneSelection = (std::min)(m_sceneSelection, m_extraMeshes.size() + 1);
+    wchar_t queryBuffer[64]{};
+    GetWindowTextW(m_sceneSearch, queryBuffer, static_cast<int>(std::size(queryBuffer)));
+    const std::wstring_view query(queryBuffer);
     SendMessageW(m_sceneList, LB_RESETCONTENT, 0, 0);
-    SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Background"));
-    SendMessageW(m_sceneList, LB_ADDSTRING, 0,
-        reinterpret_cast<LPARAM>(m_primaryMesh.name.empty() ? L"Triangle" : m_primaryMesh.name.c_str()));
+    const auto add = [&](const std::wstring& name, std::size_t sceneIndex)
+    {
+        if (!query.empty() && std::search(name.begin(), name.end(), query.begin(), query.end(),
+                [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); }) == name.end())
+            return;
+        const auto row = SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+        if (row >= 0)
+            SendMessageW(m_sceneList, LB_SETITEMDATA, row, sceneIndex);
+    };
+    add(L"Background", 0);
+    add(m_primaryMesh.name.empty() ? L"Triangle" : m_primaryMesh.name, 1);
     for (size_t index = 0; index < m_extraMeshes.size(); ++index)
     {
         const auto& mesh = m_extraMeshes[index];
         const auto name = mesh.name.empty() ?
             std::format(L"{} {}", mesh.shape == MeshShape::Quad ? L"Quad" : L"Triangle", index + 2) : mesh.name;
-        SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name.c_str()));
+        add(name, index + 2);
     }
-    SendMessageW(m_sceneList, LB_SETCURSEL, m_sceneSelection, 0);
+    SyncSceneListSelection();
+}
+
+void Application::SyncSceneListSelection()
+{
+    const auto count = SendMessageW(m_sceneList, LB_GETCOUNT, 0, 0);
+    for (LRESULT row = 0; row < count; ++row)
+    {
+        if (SendMessageW(m_sceneList, LB_GETITEMDATA, row, 0) == static_cast<LRESULT>(m_sceneSelection))
+        {
+            SendMessageW(m_sceneList, LB_SETCURSEL, row, 0);
+            return;
+        }
+    }
+    SendMessageW(m_sceneList, LB_SETCURSEL, -1, 0);
 }
 
 void Application::ShowInspectorSelection()
@@ -2089,7 +2121,7 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         if (selected == 0)
             return 0;
         app.m_sceneSelection = selected;
-        SendMessageW(app.m_sceneList, LB_SETCURSEL, selected, 0);
+        app.SyncSceneListSelection();
         app.ShowInspectorSelection();
         app.m_dragStart = cursor;
         app.m_dragPosition = app.SelectedMesh().position;
@@ -2994,6 +3026,11 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                     if (HIWORD(wParam) == EN_CHANGE)
                         app->RefreshAssets();
                 }
+                else if (LOWORD(wParam) == SceneSearch)
+                {
+                    if (HIWORD(wParam) == EN_CHANGE)
+                        app->RefreshSceneList();
+                }
                 else if (LOWORD(wParam) >= PlayerSpeedField && LOWORD(wParam) <= PlayerJumpKeyField)
                 {
                     if (HIWORD(wParam) == EN_KILLFOCUS)
@@ -3010,9 +3047,13 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                 {
                     if (HIWORD(wParam) == LBN_SELCHANGE)
                     {
-                        const auto selected = SendMessageW(app->m_sceneList, LB_GETCURSEL, 0, 0);
-                        app->m_sceneSelection = selected < 0 ? 0 : static_cast<size_t>(selected);
-                        app->ShowInspectorSelection();
+                        const auto row = SendMessageW(app->m_sceneList, LB_GETCURSEL, 0, 0);
+                        const auto selected = SendMessageW(app->m_sceneList, LB_GETITEMDATA, row, 0);
+                        if (selected >= 0)
+                        {
+                            app->m_sceneSelection = static_cast<size_t>(selected);
+                            app->ShowInspectorSelection();
+                        }
                     }
                 }
                 else

@@ -90,6 +90,7 @@ private:
     void ShowInspectorSelection();
     void SetSelectedTint(COLORREF tint);
     void RefreshSceneList();
+    void SyncSceneListSelection();
     MeshSettings& SelectedMesh();
     struct SceneEdit
     {
@@ -157,6 +158,7 @@ private:
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;
     HWND m_sceneList = nullptr;
+    HWND m_sceneSearch = nullptr;
     HWND m_nameField = nullptr;
     HWND m_renameButton = nullptr;
     HWND m_inspectorTitle = nullptr;

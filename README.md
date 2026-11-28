@@ -1,8 +1,9 @@
-# Hiro v0.6.8
+# Hiro v0.6.9
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
 Use the editor's **Window** menu to focus the Scene, Assets or Console panel.
+Use **Search scene** to filter objects by name. Clear the query to show the full scene list.
 Use **Window → Viewport Grid** to toggle the world grid while editing. Play and Pause hide the grid.
 Select a mesh and drag its orange or green viewport handle to move it along one axis. Ctrl+Z undoes the drag.
 Use **Window → Snap to Grid**, or hold **Ctrl** while dragging, to align moved axes to the viewport grid.
