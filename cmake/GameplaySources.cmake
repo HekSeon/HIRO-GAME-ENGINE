@@ -1,0 +1,11 @@
+# Use the open project's script sources when present, otherwise use the bundled defaults.
+function(hiro_gameplay_sources source assets)
+    foreach(name Player.cpp Player.h Goal.cpp Goal.h Player.cs Goal.cs)
+        set(path "${assets}/${name}")
+        if(NOT EXISTS "${path}" OR IS_DIRECTORY "${path}")
+            set(path "${source}/SamplePlatformer/Assets/${name}")
+        endif()
+        string(REPLACE "." "_" key "${name}")
+        set("hiro_${key}" "${path}" PARENT_SCOPE)
+    endforeach()
+endfunction()

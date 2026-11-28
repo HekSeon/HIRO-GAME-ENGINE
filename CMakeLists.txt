@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(HIROEngine VERSION 0.7.1 LANGUAGES CXX)
+project(HIROEngine VERSION 0.7.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,14 +36,17 @@ file(READ "${BASIC_PS}" HIRO_BASIC_PS)
 configure_file(cmake/BasicShaderSource.h.in generated/BasicShaderSource.h @ONLY)
 
 add_executable(${PROJECT_NAME} WIN32 ${SOURCES} ${HEADERS} ${SHADERS})
+set(HIRO_GAME_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/SamplePlatformer/Assets" CACHE PATH "Gameplay Assets directory")
+include(cmake/GameplaySources.cmake)
+hiro_gameplay_sources("${CMAKE_CURRENT_SOURCE_DIR}" "${HIRO_GAME_ASSETS}")
 set(native_player
     Engine/modules/NativePlayerExports.cpp ${NATIVE_GAME_SOURCES}
-    SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cpp
-    SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cpp)
+    "${hiro_Player_h}" "${hiro_Player_cpp}"
+    "${hiro_Goal_h}" "${hiro_Goal_cpp}")
 add_library(HiroNativePlayer MODULE ${native_player})
-target_include_directories(HiroNativePlayer PRIVATE Engine/include Game/Native SamplePlatformer/Assets)
+target_include_directories(HiroNativePlayer PRIVATE Engine/include Game/Native "${HIRO_GAME_ASSETS}" SamplePlatformer/Assets)
 add_dependencies(${PROJECT_NAME} HiroNativePlayer)
-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${native_player})
+source_group("Gameplay" FILES ${native_player})
 add_library(HiroGameplay INTERFACE)
 target_include_directories(HiroGameplay INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Engine/include")
 target_link_libraries(${PROJECT_NAME} PRIVATE HiroGameplay)

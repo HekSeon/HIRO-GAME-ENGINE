@@ -1,21 +1,27 @@
 cmake_path(NORMAL_PATH SOURCE)
 cmake_path(NORMAL_PATH OUTPUT)
+if(NOT DEFINED ASSETS)
+    set(ASSETS "${SOURCE}/SamplePlatformer/Assets")
+endif()
+cmake_path(NORMAL_PATH ASSETS)
+include("${SOURCE}/cmake/GameplaySources.cmake")
+hiro_gameplay_sources("${SOURCE}" "${ASSETS}")
 file(MAKE_DIRECTORY "${OUTPUT}")
 file(LOCK "${OUTPUT}/preview.lock" GUARD PROCESS TIMEOUT 30)
 # Hash source inputs so a failed build can never be mistaken for a current preview.
 file(GLOB_RECURSE inputs LIST_DIRECTORIES false
     "${SOURCE}/Engine/include/*" "${SOURCE}/Engine/modules/*" "${SOURCE}/cmake/*"
-    "${SOURCE}/Game/Native/*" "${SOURCE}/SamplePlatformer/Assets/*.cpp" "${SOURCE}/SamplePlatformer/Assets/*.h")
+    "${SOURCE}/Game/Native/*")
+list(APPEND inputs "${hiro_Player_cpp}" "${hiro_Player_h}" "${hiro_Goal_cpp}" "${hiro_Goal_h}")
 if(CSHARP)
     file(GLOB_RECURSE managed_inputs LIST_DIRECTORIES false
-        "${SOURCE}/Game/Managed/*.cs" "${SOURCE}/Game/Managed/*.csproj"
-        "${SOURCE}/SamplePlatformer/Assets/*.cs")
-    list(APPEND inputs ${managed_inputs})
+        "${SOURCE}/Game/Managed/*.cs" "${SOURCE}/Game/Managed/*.csproj")
+    list(APPEND inputs ${managed_inputs} "${hiro_Player_cs}" "${hiro_Goal_cs}")
 endif()
-list(FILTER inputs EXCLUDE REGEX "/(bin|obj)/")
+list(FILTER inputs EXCLUDE REGEX "/Game/Managed/(bin|obj)/")
 list(APPEND inputs "${SOURCE}/CMakeLists.txt")
 list(SORT inputs)
-set(manifest "${CSHARP}|${VULKAN}")
+set(manifest "${CSHARP}|${VULKAN}|${ASSETS}")
 foreach(input IN LISTS inputs)
     file(SHA256 "${input}" hash)
     string(APPEND manifest "\n${input}:${hash}")
@@ -39,7 +45,7 @@ endif()
 file(REMOVE "${stamp}")
 set(log "${OUTPUT}/build.log")
 execute_process(COMMAND "${SOURCE}/cmake/BuildPreviewWindows.cmd"
-    "${CMAKE_COMMAND}" "${SOURCE}" "${OUTPUT}" "${CSHARP}" "${VULKAN}"
+    "${CMAKE_COMMAND}" "${SOURCE}" "${OUTPUT}" "${CSHARP}" "${VULKAN}" "${ASSETS}"
     OUTPUT_FILE "${log}" ERROR_FILE "${log}" RESULT_VARIABLE result)
 if(NOT result STREQUAL "0")
     message(FATAL_ERROR "Preview build failed: ${log}")

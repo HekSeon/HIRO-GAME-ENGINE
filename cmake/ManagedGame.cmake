@@ -31,6 +31,8 @@ set(managed_runtime "$<TARGET_FILE_DIR:${PROJECT_NAME}>/Managed")
 add_custom_target(HiroManagedGame
     COMMAND "${DOTNET_EXECUTABLE}" build "${CMAKE_CURRENT_SOURCE_DIR}/Game/Managed/Hiro.Game.csproj"
         --configuration "${managed_config}"
+        "-p:HiroPlayerSource=${hiro_Player_cs}"
+        "-p:HiroGoalSource=${hiro_Goal_cs}"
         --artifacts-path "${CMAKE_CURRENT_BINARY_DIR}/dotnet/$<CONFIG>"
         --output "${managed_output}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${managed_runtime}"
@@ -43,6 +45,7 @@ add_custom_target(HiroManagedGame
         "${managed_output}/Hiro.Game.runtimeconfig.json"
         "${managed_runtime}"
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DPLAYER=${hiro_Player_cs}" "-DGOAL=${hiro_Goal_cs}"
         "-DSTAMP=${managed_runtime}/source.sha256" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/StampManagedSource.cmake"
     VERBATIM
 )

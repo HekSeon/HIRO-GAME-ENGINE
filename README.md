@@ -1,4 +1,6 @@
-# Hiro v0.7.1
+# Hiro v0.7.2
+
+Play builds the open project's `Assets/Player.cpp`, `Goal.cpp`, `Player.cs` and `Goal.cs` entry points and uses the bundled equivalents for missing files. Native scripts can also provide `Player.h` and `Goal.h` in the same folder. Each project's preview keeps its own build cache.
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 

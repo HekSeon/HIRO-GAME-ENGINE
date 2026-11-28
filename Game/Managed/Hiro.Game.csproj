@@ -4,9 +4,11 @@
     <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <HiroPlayerSource Condition="'$(HiroPlayerSource)' == ''">../../SamplePlatformer/Assets/Player.cs</HiroPlayerSource>
+    <HiroGoalSource Condition="'$(HiroGoalSource)' == ''">../../SamplePlatformer/Assets/Goal.cs</HiroGoalSource>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../SamplePlatformer/Assets/Player.cs" Link="SamplePlatformer/Player.cs" />
-    <Compile Include="../../SamplePlatformer/Assets/Goal.cs" Link="SamplePlatformer/Goal.cs" />
+    <Compile Include="$(HiroPlayerSource)" Link="SamplePlatformer/Player.cs" />
+    <Compile Include="$(HiroGoalSource)" Link="SamplePlatformer/Goal.cs" />
   </ItemGroup>
 </Project>

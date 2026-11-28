@@ -749,12 +749,16 @@ bool Application::PrepareEditorPlay(std::filesystem::path* standaloneBinaries)
 #else
     constexpr auto vulkan = L"OFF";
 #endif
-    const auto output = source / L"build/editor-preview" / std::format(L"ninja-cs-{}-vk-{}", csharp, vulkan);
+    const auto assets = std::filesystem::absolute(m_projectPath).parent_path().append(L"Assets").lexically_normal();
+    auto output = source / L"build/editor-preview" / std::format(L"ninja-cs-{}-vk-{}", csharp, vulkan);
+    // Keep each project's build and loaded gameplay fingerprint independent.
+    if (assets != (source / L"SamplePlatformer/Assets").lexically_normal())
+        output /= std::filesystem::path(L"projects") / std::format(L"{:x}", std::hash<std::filesystem::path>{}(assets));
     const auto stamp = output / L"source.sha256";
     std::error_code stampError;
     const auto priorBuild = std::filesystem::last_write_time(stamp, stampError);
-    auto command = std::format(L"\"{}\" \"-DSOURCE={}\" \"-DOUTPUT={}\" -DCSHARP={} -DVULKAN={} -P \"{}\"",
-        HIRO_CMAKE_EXE, source.native(), output.native(), csharp, vulkan, script.native());
+    auto command = std::format(L"\"{}\" \"-DSOURCE={}\" \"-DOUTPUT={}\" \"-DASSETS={}\" -DCSHARP={} -DVULKAN={} -P \"{}\"",
+        HIRO_CMAKE_EXE, source.native(), output.native(), assets.native(), csharp, vulkan, script.native());
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(HIRO_CMAKE_EXE, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
