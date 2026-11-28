@@ -65,7 +65,7 @@ private:
     void ApplyPlayerFields();
     void ShowAssetMenu(POINT point);
     void ImportAsset();
-    enum class AssetKind { Text, CSharp, Cpp };
+    enum class AssetKind { CSharp, Cpp };
     void CreateAssetFile(AssetKind kind);
     void CreateAssetFolder();
     bool IsAssetFolder(int index) const;

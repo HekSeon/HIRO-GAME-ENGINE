@@ -1,4 +1,4 @@
-# Hiro v0.7.3
+# Hiro v0.7.4
 
 Game code builds in the background. The toolbar shows build status, and compiler errors appear in Console.
 
@@ -22,7 +22,7 @@ Select an Assets folder and press **F2** or choose **Rename Folder** to edit its
 Drag the vertical divider lines to resize the Scene, Inspector, Assets and Console panels.
 Drag the horizontal divider above Assets and Console to set the height of the bottom row.
 
-The Assets browser shows folders on the left and file cards on the right. Double-click a folder to browse it, or use the search box to filter the cards in the current folder. Right-click inside the Assets browser to create an empty text file or a C# or C++ script in that folder.
+The Assets browser shows folders on the left and file cards on the right. Double-click a folder to browse it, or use the search box to filter the cards in the current folder. Right-click inside the Assets browser and choose **New Folder** or **New Script** to create an item in the current folder.
 
 ## Build and install
 

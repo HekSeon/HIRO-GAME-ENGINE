@@ -71,11 +71,11 @@ enum Command : UINT
     RunProject, SelectOpenGL, SelectVulkan, DuplicateMesh, TintCustom, RenameMesh,
     SpeedHalf, SpeedNormal, SpeedFast, ExportProject, ClearConsole, ToggleConsoleErrors, CopyConsoleText,
     Zoom50, Zoom100, Zoom150, Zoom200, FocusScene, FocusAssets, FocusConsole, PlayerScript,
-    AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
+    AssetFolders, AssetSearch, NewAssetFolder, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
-    ToggleConsoleWarnings, NewAssetFolder, RenameAssetFolderCommand
+    ToggleConsoleWarnings, RenameAssetFolderCommand
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -1273,11 +1273,10 @@ void Application::ShowAssetMenu(POINT point)
             DestroyMenu(scripts);
         return;
     }
-    AppendMenuW(menu, MF_STRING, NewAssetFile, L"New File");
+    AppendMenuW(menu, MF_STRING, NewAssetFolder, L"New Folder");
     AppendMenuW(scripts, MF_STRING, NewCSharpScript, L"C# Script");
     AppendMenuW(scripts, MF_STRING, NewCppScript, L"C++ Script");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scripts), L"New Script");
-    AppendMenuW(menu, MF_STRING, NewAssetFolder, L"New Folder");
     if (IsAssetFolder(ListView_GetNextItem(m_assets, -1, LVNI_SELECTED)))
         AppendMenuW(menu, MF_STRING, RenameAssetFolderCommand, L"Rename Folder\tF2");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1417,11 +1416,11 @@ void Application::CreateAssetFile(AssetKind kind)
 
     for (int number = 1; number <= 1000; ++number)
     {
-        const std::string base = kind == AssetKind::Text ? "NewFile" : "NewScript";
+        const std::string base = "NewScript";
         const std::string name = number == 1 ? base : base + std::to_string(number);
-        const std::string filename = name + (kind == AssetKind::Text ? ".txt" : kind == AssetKind::CSharp ? ".cs" : ".cpp");
+        const std::string filename = name + (kind == AssetKind::CSharp ? ".cs" : ".cpp");
         const auto path = directory / filename;
-        const auto source = kind == AssetKind::Text ? std::string{} : kind == AssetKind::CSharp
+        const auto source = kind == AssetKind::CSharp
             ? std::format("namespace Hiro.Game;\r\n\r\npublic static class {}\r\n{{\r\n}}\r\n", name)
             : std::format("namespace Hiro::Game\r\n{{\r\nstruct {}\r\n{{\r\n}};\r\n}}\r\n", name);
 
@@ -2608,9 +2607,7 @@ void Application::HandleCommand(UINT command)
         return;
     case NewCSharpScript:
     case NewCppScript:
-    case NewAssetFile:
-        CreateAssetFile(command == NewAssetFile ? AssetKind::Text :
-            command == NewCSharpScript ? AssetKind::CSharp : AssetKind::Cpp);
+        CreateAssetFile(command == NewCSharpScript ? AssetKind::CSharp : AssetKind::Cpp);
         return;
     case NewAssetFolder:
         CreateAssetFolder();
