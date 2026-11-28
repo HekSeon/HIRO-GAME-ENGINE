@@ -1,9 +1,6 @@
 cmake_path(NORMAL_PATH SOURCE)
-file(GLOB_RECURSE inputs LIST_DIRECTORIES false
-    "${SOURCE}/Game/Managed/*.cs" "${SOURCE}/Game/Managed/*.csproj")
-list(FILTER inputs EXCLUDE REGEX "/(bin|obj)/")
-list(APPEND inputs "${PLAYER}" "${GOAL}")
-list(SORT inputs)
+include("${SOURCE}/cmake/GameplaySources.cmake")
+hiro_managed_sources("${SOURCE}" "${ASSETS}" inputs)
 set(manifest "")
 foreach(input IN LISTS inputs)
     file(SHA256 "${input}" hash)

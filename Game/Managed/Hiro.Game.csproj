@@ -10,5 +10,9 @@
   <ItemGroup>
     <Compile Include="$(HiroPlayerSource)" Link="SamplePlatformer/Player.cs" />
     <Compile Include="$(HiroGoalSource)" Link="SamplePlatformer/Goal.cs" />
+    <Compile Include="$(HiroAssetsDirectory)/**/*.cs"
+             Exclude="$(HiroPlayerSource);$(HiroGoalSource)"
+             Link="Assets/%(RecursiveDir)%(Filename)%(Extension)"
+             Condition="'$(HiroAssetsDirectory)' != ''" />
   </ItemGroup>
 </Project>
