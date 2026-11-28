@@ -5,8 +5,6 @@ if(NOT DEFINED ASSETS)
 endif()
 cmake_path(NORMAL_PATH ASSETS)
 include("${SOURCE}/cmake/GameplaySources.cmake")
-file(MAKE_DIRECTORY "${OUTPUT}")
-file(LOCK "${OUTPUT}/preview.lock" GUARD PROCESS TIMEOUT 30)
 function(preview_fingerprint output)
     file(GLOB_RECURSE inputs LIST_DIRECTORIES false
         "${SOURCE}/Engine/include/*" "${SOURCE}/Engine/modules/*" "${SOURCE}/cmake/*"
@@ -29,8 +27,33 @@ function(preview_fingerprint output)
     set(${output} "${fingerprint}" PARENT_SCOPE)
 endfunction()
 
-preview_fingerprint(fingerprint)
+if(FINGERPRINT_ONLY)
+    preview_fingerprint(fingerprint)
+    message("${fingerprint}")
+    return()
+endif()
+
+file(MAKE_DIRECTORY "${OUTPUT}")
+file(LOCK "${OUTPUT}/preview.lock" GUARD PROCESS TIMEOUT 30)
 set(stamp "${OUTPUT}/source.sha256")
+set(log "${OUTPUT}/build.log")
+
+# file(SHA256) terminates its CMake process on read errors. Isolate it so the
+# parent can invalidate the stamp and hand the diagnostic back to the editor.
+function(read_preview_fingerprint output)
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${SOURCE}" "-DOUTPUT=${OUTPUT}"
+        "-DASSETS=${ASSETS}" "-DCSHARP=${CSHARP}" "-DVULKAN=${VULKAN}"
+        -DFINGERPRINT_ONLY=ON -P "${CMAKE_SCRIPT_MODE_FILE}"
+        RESULT_VARIABLE result ERROR_VARIABLE diagnostic ERROR_STRIP_TRAILING_WHITESPACE)
+    if(NOT result STREQUAL "0")
+        file(REMOVE "${stamp}")
+        file(WRITE "${log}" "CMake Error: Could not read gameplay inputs.\n${diagnostic}\n")
+        message(FATAL_ERROR "Could not read gameplay inputs: ${log}")
+    endif()
+    set(${output} "${diagnostic}" PARENT_SCOPE)
+endfunction()
+
+read_preview_fingerprint(fingerprint)
 set(artifacts_ready FALSE)
 if(EXISTS "${OUTPUT}/bin/HiroNativePlayer.dll")
     if(NOT CSHARP OR (EXISTS "${OUTPUT}/bin/Managed/Hiro.Game.dll" AND
@@ -46,14 +69,13 @@ if(EXISTS "${stamp}" AND artifacts_ready)
 endif()
 
 file(REMOVE "${stamp}")
-set(log "${OUTPUT}/build.log")
 execute_process(COMMAND "${SOURCE}/cmake/BuildPreviewWindows.cmd"
     "${CMAKE_COMMAND}" "${SOURCE}" "${OUTPUT}" "${CSHARP}" "${VULKAN}" "${ASSETS}"
     OUTPUT_FILE "${log}" ERROR_FILE "${log}" RESULT_VARIABLE result)
 if(NOT result STREQUAL "0")
     message(FATAL_ERROR "Preview build failed: ${log}")
 endif()
-preview_fingerprint(built_fingerprint)
+read_preview_fingerprint(built_fingerprint)
 if(NOT fingerprint STREQUAL built_fingerprint)
     file(APPEND "${log}" "\nCMake Error: Gameplay sources changed during compilation. Start Play again.\n")
     message(FATAL_ERROR "Gameplay sources changed during compilation: ${log}")
