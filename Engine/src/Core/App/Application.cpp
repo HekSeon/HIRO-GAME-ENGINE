@@ -36,6 +36,10 @@ constexpr int InspectorWidth = 200;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
 constexpr int ViewportToolbarHeight = 28;
+constexpr int ViewportActionLeft = 74;
+constexpr int ViewportActionSpacing = 55;
+constexpr int ViewportActionWidth = 52;
+constexpr ClearColor EditorViewportColor{0.085f, 0.093f, 0.112f, 1.0f};
 constexpr int TransportButtonWidth = 76;
 constexpr int TransportButtonSpacing = 6;
 constexpr int TransportWidth = 3 * TransportButtonWidth + 2 * TransportButtonSpacing;
@@ -94,7 +98,7 @@ enum Command : UINT
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
-    ToggleConsoleWarnings, RenameAssetFolderCommand
+    ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -292,6 +296,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING | MF_CHECKED, ToggleViewportGrid, L"Viewport &Grid");
     AppendMenuW(window, MF_STRING, ToggleViewportSnap, L"&Snap to Grid");
     AppendMenuW(window, MF_STRING, ResetViewportCamera, L"Reset Camera View");
+    AppendMenuW(window, MF_STRING, ToggleGameBackground, L"Show Game Background");
     AppendMenuW(window, MF_STRING, FrameSelected, L"&Frame Selected\tCtrl+F");
     AppendMenuW(window, MF_STRING, ToggleAssetsList, L"Assets &List View");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
@@ -354,12 +359,13 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         SceneWidth + 8, ToolbarHeight + 6, 72, 20, m_window, nullptr, instance, nullptr);
     constexpr std::array viewportActions{
         std::pair{ToggleViewportGrid, L"Grid: On"}, std::pair{ToggleViewportSnap, L"Snap: Off"},
-        std::pair{FrameSelected, L"Frame"}};
+        std::pair{FrameSelected, L"Frame"}, std::pair{ToggleGameBackground, L"BG: Edit"}};
     for (std::size_t index = 0; index < viewportActions.size(); ++index)
     {
         const auto& [action, label] = viewportActions[index];
         m_viewportToolbar[index + 1] = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            SceneWidth + 84 + static_cast<int>(index) * 65, ToolbarHeight + 3, 60, 22,
+            SceneWidth + ViewportActionLeft + static_cast<int>(index) * ViewportActionSpacing,
+            ToolbarHeight + 3, ViewportActionWidth, 22,
             m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(action)), instance, nullptr);
     }
     if (std::ranges::find(m_viewportToolbar, nullptr) != m_viewportToolbar.end())
@@ -492,8 +498,9 @@ void Application::LayoutEditor()
     SetWindowPos(m_viewportToolbar[0], nullptr, sceneWidth + 8, ToolbarHeight + 6, 72, 20,
         SWP_NOZORDER | SWP_NOACTIVATE);
     for (std::size_t index = 1; index < m_viewportToolbar.size(); ++index)
-        SetWindowPos(m_viewportToolbar[index], nullptr, sceneWidth + 84 + static_cast<int>(index - 1) * 65,
-            ToolbarHeight + 3, 60, 22, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(m_viewportToolbar[index], nullptr,
+            sceneWidth + ViewportActionLeft + static_cast<int>(index - 1) * ViewportActionSpacing,
+            ToolbarHeight + 3, ViewportActionWidth, 22, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight + ViewportToolbarHeight, inspectorLeft - sceneWidth,
         (std::max)(1, contentHeight - ViewportToolbarHeight), SWP_NOZORDER | SWP_NOACTIVATE);
     if (m_assetsListView)
@@ -2503,6 +2510,9 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
     if (!GetClientRect(m_viewport, &bounds) || !m_renderer->Resize(bounds.right, bounds.bottom))
         return false;
     auto frame = BuildSceneFrame(color, m_backgroundTint, m_primaryMesh, m_extraMeshes);
+    // Keep the edit canvas steady while gameplay scripts animate the project background.
+    if (!IsPreviewActive() && !m_showGameBackground)
+        frame.background = EditorViewportColor;
     for (size_t axis = 0; axis < gameplayOffset.size(); ++axis)
         frame.meshes[m_playerMesh].meshPosition[axis] += gameplayOffset[axis];
     const auto& activeCamera = camera ? *camera : ProjectCamera();
@@ -2777,6 +2787,12 @@ void Application::HandleCommand(UINT command)
             m_camera = {};
             UpdateProjectControls();
         }
+        return;
+    case ToggleGameBackground:
+        m_showGameBackground = !m_showGameBackground;
+        SetWindowTextW(m_viewportToolbar[4], m_showGameBackground ? L"BG: Game" : L"BG: Edit");
+        CheckMenuItem(GetMenu(m_window), ToggleGameBackground,
+            MF_BYCOMMAND | (m_showGameBackground ? MF_CHECKED : MF_UNCHECKED));
         return;
     case FrameSelected:
         if (!IsPreviewActive() && m_sceneSelection != 0 && !m_dragEdit && !m_cameraPanOrigin)

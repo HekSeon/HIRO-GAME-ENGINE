@@ -141,7 +141,7 @@ private:
     HACCEL m_shortcuts = nullptr;
     bool m_titleDirty = false;
     HWND m_viewport = nullptr;
-    std::array<HWND, 4> m_viewportToolbar{};
+    std::array<HWND, 5> m_viewportToolbar{};
     HWND m_play = nullptr;
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
@@ -149,6 +149,7 @@ private:
     HWND m_buildStatus = nullptr;
     HWND m_buildProgress = nullptr;
     bool m_showViewportGrid = true;
+    bool m_showGameBackground = false;
     bool m_snapToViewportGrid = false;
     BuildState m_buildState = BuildState::Idle;
     std::optional<PreviewBuild> m_previewBuild;

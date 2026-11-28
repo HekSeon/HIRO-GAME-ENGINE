@@ -1,4 +1,4 @@
-# Hiro v0.7.5
+# Hiro v0.7.6
 
 Game code builds in the background. The toolbar shows build status, and compiler errors appear in Console.
 
@@ -15,6 +15,7 @@ Scroll over the viewport while editing to zoom the camera around the cursor. Sav
 Drag with the middle mouse button to pan, or press **Escape** during the gesture to cancel. **Window → Reset Camera View** returns to the default center and zoom.
 Select a mesh and press **Ctrl+F** to center and frame it in the viewport.
 The Viewport toolbar exposes **Grid**, **Snap**, and **Frame** next to the scene.
+Choose **BG: Edit** for a steady charcoal canvas or **BG: Game** to preview the project background and tint while editing.
 Type exact transform or background tint values in the Inspector and press **Enter** to apply them. **Ctrl+Z** undoes the edit.
 Use **Window → Assets List View** to switch the Assets browser between cards and a compact list.
 Use **New Folder** from the Assets context menu to make and open a subfolder.
