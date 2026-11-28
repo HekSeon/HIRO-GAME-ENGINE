@@ -9,7 +9,7 @@
 namespace Hiro
 {
 using ClearColor = std::array<float, 4>;
-enum class MeshShape { Triangle, Quad, EditorLine, EditorArrow };
+enum class MeshShape { Triangle, Quad, EditorLine, EditorArrow, EditorOutline };
 struct MeshDraw
 {
     std::array<float, 2> meshPosition{};

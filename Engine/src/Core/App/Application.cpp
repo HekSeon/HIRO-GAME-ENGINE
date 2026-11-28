@@ -2765,7 +2765,21 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
         const auto scene = FitSceneViewport(bounds.right, bounds.bottom);
         if (scene.right > scene.left && scene.bottom > scene.top)
         {
-            const auto position = frame.meshes[m_sceneSelection - 1].meshPosition;
+            const auto& selected = frame.meshes[m_sceneSelection - 1];
+            const auto position = selected.meshPosition;
+            // Bound the transformed mesh, then add a small screen-space margin.
+            const auto box = GetMeshBounds(selected);
+            const float left = box.low[0] - 8.0f / (scene.right - scene.left);
+            const float right = box.high[0] + 8.0f / (scene.right - scene.left);
+            const float bottom = box.low[1] - 8.0f / (scene.bottom - scene.top);
+            const float top = box.high[1] + 8.0f / (scene.bottom - scene.top);
+            constexpr std::array outlineColor{0.98f, 0.70f, 0.29f};
+            for (const float y : {bottom, top})
+                frame.meshes.push_back({{(left + right) / 2.0f, y}, (right - left) / 2.0f,
+                    0.0f, MeshShape::EditorOutline, outlineColor});
+            for (const float x : {left, right})
+                frame.meshes.push_back({{x, (bottom + top) / 2.0f}, (top - bottom) / 2.0f,
+                    std::numbers::pi_v<float> / 2.0f, MeshShape::EditorOutline, outlineColor});
             // Both handles keep the same screen length when zooming or resizing.
             frame.meshes.push_back({position, 2.0f * MoveHandleLength / (scene.right - scene.left),
                 0.0f, MeshShape::EditorArrow, {1.0f, 0.50f, 0.25f}});
