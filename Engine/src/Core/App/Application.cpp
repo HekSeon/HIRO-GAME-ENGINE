@@ -582,7 +582,8 @@ void Application::LayoutEditor()
                     std::ranges::find(m_keyCaptureButtons, child) != m_keyCaptureButtons.end() ||
                     std::ranges::find(m_inspectorNumbers, child) != m_inspectorNumbers.end())
                     x += m_inspectorWidth - InspectorWidth;
-                else if (std::ranges::find(m_playerFieldLabels, child) == m_playerFieldLabels.end())
+                else if (std::ranges::find(m_playerFieldLabels, child) == m_playerFieldLabels.end() &&
+                    std::ranges::find(m_inspectorLabels, child) == m_inspectorLabels.end())
                     width += m_inspectorWidth - InspectorWidth;
             }
             else if (x < SceneWidth)
@@ -591,11 +592,6 @@ void Application::LayoutEditor()
                     x += sceneWidth - SceneWidth;
                 else
                     width += sceneWidth - SceneWidth;
-            }
-            if (contentHeight < ViewportHeight)
-            {
-                y = ToolbarHeight + MulDiv(y - ToolbarHeight, contentHeight, ViewportHeight);
-                height = MulDiv(height, contentHeight, ViewportHeight);
             }
         }
         SetWindowPos(child, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1995,19 +1991,19 @@ bool Application::CreateScenePanels()
     m_inspectorTitle = create(L"STATIC", L"Background tint", SS_LEFT,
         inspectorLeft, panelTop + 26, InspectorWidth - 20, 23);
     m_inspectorReset = create(L"BUTTON", L"Reset Tint", BS_OWNERDRAW,
-        inspectorLeft, panelTop + 295, InspectorWidth - 20, 28, ResetInspector);
+        inspectorLeft, panelTop + 138, InspectorWidth - 20, 20, ResetInspector);
     m_inspectorTint = create(L"BUTTON", L"Color", BS_OWNERDRAW,
-        inspectorLeft, panelTop + 330, InspectorWidth - 20, 28, OpenTintMenu);
+        inspectorLeft, panelTop + 160, InspectorWidth - 20, 20, OpenTintMenu);
     m_inspectorPlayer = create(L"BUTTON", L"Set as Player", BS_OWNERDRAW,
-        inspectorLeft, panelTop + 365, InspectorWidth - 20, 28, SetPlayerMesh);
+        inspectorLeft, panelTop + 182, InspectorWidth - 20, 20, SetPlayerMesh);
     m_inspectorObstacle = create(L"BUTTON", L"Obstacle: Off", BS_OWNERDRAW,
-        inspectorLeft, panelTop + 400, InspectorWidth - 20, 28, ToggleObstacle);
+        inspectorLeft, panelTop + 204, InspectorWidth - 20, 20, ToggleObstacle);
     m_inspectorGoal = create(L"BUTTON", L"Set as Goal", BS_OWNERDRAW,
-        inspectorLeft, panelTop + 435, InspectorWidth - 20, 28, ToggleGoal);
+        inspectorLeft, panelTop + 226, InspectorWidth - 20, 20, ToggleGoal);
     m_playerScript = create(L"STATIC", L"", WS_BORDER | SS_CENTER, inspectorLeft,
-        panelTop + 360, InspectorWidth - 76, 22, PlayerScript);
+        panelTop + 182, InspectorWidth - 76, 20, PlayerScript);
     m_removeScript = create(L"BUTTON", L"Remove", BS_OWNERDRAW, inspectorLeft + InspectorWidth - 72,
-        panelTop + 360, 52, 22, RemoveScript);
+        panelTop + 182, 52, 20, RemoveScript);
     if (!sceneTitle || !m_sceneAdd || !m_sceneList || !m_sceneSearch || !m_nameField || !m_renameButton ||
         !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
         !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal || !m_playerScript || !m_removeScript)
@@ -2020,7 +2016,7 @@ bool Application::CreateScenePanels()
     constexpr std::array labels{L"Speed %", L"Jump %", L"Move left", L"Move right", L"Jump key"};
     for (size_t index = 0; index < labels.size(); ++index)
     {
-        const int y = panelTop + 384 + static_cast<int>(index) * 21;
+        const int y = panelTop + 203 + static_cast<int>(index) * 20;
         m_playerFieldLabels[index] = create(L"STATIC", labels[index], SS_LEFT, inspectorLeft, y, 75, 19);
         m_playerFields[index] = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
             inspectorLeft + 76, y, InspectorWidth - (index < 2 ? 96 : 124), 20, PlayerSpeedField + static_cast<UINT>(index));
@@ -2041,13 +2037,13 @@ bool Application::CreateScenePanels()
 
     for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
     {
-        const int y = panelTop + 59 + static_cast<int>(channel) * 58;
-        m_inspectorLabels[channel] = create(L"STATIC", L"", SS_LEFT,
-            inspectorLeft, y, InspectorWidth - 76, 22);
+        const int y = panelTop + 52 + static_cast<int>(channel) * 21;
+        m_inspectorLabels[channel] = create(L"STATIC", L"", SS_LEFTNOWORDWRAP,
+            inspectorLeft, y, 76, 20);
         m_inspectorNumbers[channel] = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
             inspectorLeft + InspectorWidth - 72, y, 52, 20, InspectorNumberX + static_cast<UINT>(channel));
         m_inspectorSliders[channel] = create(TRACKBAR_CLASSW, nullptr, TBS_HORZ | TBS_NOTICKS,
-            inspectorLeft, y + 22, InspectorWidth - 20, 28);
+            inspectorLeft + 76, y, InspectorWidth - 149, 20);
         if (!m_inspectorLabels[channel] || !m_inspectorSliders[channel] || !m_inspectorNumbers[channel])
         {
             LogError("Could not create a background tint control.");
