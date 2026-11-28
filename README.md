@@ -1,4 +1,4 @@
-# Hiro v0.9.0
+# Hiro v0.9.1
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -28,6 +28,7 @@ Choose **BG: Edit** for a steady charcoal canvas or **BG: Game** to preview the 
 Type exact transform or background tint values in the Inspector and press **Enter** to apply them. **Ctrl+Z** undoes the edit.
 Use **Window → Assets List View** to switch the Assets browser between cards and a compact list.
 C++ source and headers use amber **C++** icons. C# sources use purple **C#** icons.
+Double-click a source file or choose **Open Script** to edit it in Windows. Hiro uses Notepad when the file has no working edit action.
 Use **New Folder** from the Assets context menu to make and open a subfolder.
 Drop a Player or Goal script onto its mesh in the viewport, its Scene row, or its selected Inspector. The toolbar shows when you can release the script. **Escape** cancels the drag.
 While editing, **Ctrl+Z** and **Ctrl+Y** undo and redo script assignments and removals.

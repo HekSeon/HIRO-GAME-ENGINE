@@ -55,7 +55,7 @@ private:
     void RefreshAssets();
     std::filesystem::path AssetDirectory() const;
     bool CheckAssetDirectory(bool createRoot = false) const;
-    void OpenSelectedAssetFolder();
+    void OpenAsset(int index);
     void OpenAssetFolder(const std::filesystem::path& fragment);
     bool IsPlayerDropTarget(POINT point) const;
     size_t MeshAtViewportPoint(POINT cursor) const;

@@ -98,7 +98,7 @@ enum Command : UINT
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
-    ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground, OpenSceneAddMenu
+    ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground, OpenSceneAddMenu, OpenAssetScript
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -153,6 +153,18 @@ bool AddScriptIcon(HIMAGELIST icons, int size, const wchar_t* label, COLORREF co
     if (canvas)
         DeleteDC(canvas);
     return added;
+}
+
+int AssetFileIcon(const std::filesystem::path& path)
+{
+    auto extension = path.extension().wstring();
+    std::ranges::transform(extension, extension.begin(), [](wchar_t c) { return std::towlower(c); });
+    if (extension == L".cs")
+        return 3;
+    if (extension == L".cpp" || extension == L".cc" || extension == L".cxx" ||
+        extension == L".h" || extension == L".hh" || extension == L".hpp" || extension == L".hxx" || extension == L".inl")
+        return 2;
+    return 1;
 }
 
 void DrawEditorButton(const DRAWITEMSTRUCT& item, bool active)
@@ -1327,11 +1339,30 @@ bool Application::CheckAssetDirectory(bool createRoot) const
     return true;
 }
 
-void Application::OpenSelectedAssetFolder()
+void Application::OpenAsset(int index)
 {
-    const int index = ListView_GetNextItem(m_assets, -1, LVNI_SELECTED);
-    if (index >= 0 && static_cast<size_t>(index) < m_visibleAssets.size())
-        OpenAssetFolder(m_assetFolder / m_visibleAssets[index]);
+    if (index < 0 || static_cast<size_t>(index) >= m_visibleAssets.size())
+        return;
+    const auto& name = m_visibleAssets[index];
+    if (IsAssetFolder(index))
+    {
+        OpenAssetFolder(m_assetFolder / name);
+        return;
+    }
+    if (AssetFileIcon(name) == 1 || !CheckAssetDirectory())
+        return;
+    const auto path = AssetDirectory() / name;
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+        return;
+    const auto result = ShellExecuteW(m_window, L"edit", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(result) > 32)
+        return;
+    // An unregistered edit verb still has a plain-text editor fallback.
+    const auto argument = std::format(L"\"{}\"", path.native());
+    const auto fallback = ShellExecuteW(m_window, L"open", L"notepad.exe", argument.c_str(), nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(fallback) <= 32)
+        LogError("Could not open the script in a text editor.");
 }
 
 void Application::OpenAssetFolder(const std::filesystem::path& fragment)
@@ -1506,8 +1537,12 @@ void Application::ShowAssetMenu(POINT point)
     AppendMenuW(scripts, MF_STRING, NewCSharpScript, L"C# Script");
     AppendMenuW(scripts, MF_STRING, NewCppScript, L"C++ Script");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scripts), L"New Script");
-    if (IsAssetFolder(ListView_GetNextItem(m_assets, -1, LVNI_SELECTED)))
+    const int selected = ListView_GetNextItem(m_assets, -1, LVNI_SELECTED);
+    if (IsAssetFolder(selected))
         AppendMenuW(menu, MF_STRING, RenameAssetFolderCommand, L"Rename Folder\tF2");
+    else if (selected >= 0 && static_cast<size_t>(selected) < m_visibleAssets.size() &&
+        AssetFileIcon(m_visibleAssets[selected]) != 1)
+        AppendMenuW(menu, MF_STRING, OpenAssetScript, L"Open Script");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, RefreshAssetList, L"Refresh");
     AppendMenuW(menu, MF_STRING, ToggleAssetsList, m_assetsListView ? L"Show Asset Cards" : L"Show Asset List");
@@ -1770,15 +1805,11 @@ void Application::RefreshAssets()
         if (!query.empty() && std::search(name.begin(), name.end(), query.begin(), query.end(),
                 [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); }) == name.end())
             continue;
-        auto extension = entry.extension().wstring();
-        std::ranges::transform(extension, extension.begin(), [](wchar_t c) { return std::towlower(c); });
-        const bool native = extension == L".cpp" || extension == L".cc" || extension == L".cxx" ||
-            extension == L".h" || extension == L".hh" || extension == L".hpp" || extension == L".hxx" || extension == L".inl";
         LVITEMW card{};
         card.mask = LVIF_TEXT | LVIF_IMAGE;
         card.iItem = static_cast<int>(m_visibleAssets.size());
         card.pszText = name.data();
-        card.iImage = folder ? 0 : extension == L".cs" ? 3 : native ? 2 : 1;
+        card.iImage = folder ? 0 : AssetFileIcon(entry);
         if (ListView_InsertItem(m_assets, &card) >= 0)
             m_visibleAssets.push_back(entry);
     }
@@ -2837,6 +2868,9 @@ void Application::HandleCommand(UINT command)
         return;
     switch (command)
     {
+    case OpenAssetScript:
+        OpenAsset(ListView_GetNextItem(m_assets, -1, LVNI_SELECTED));
+        return;
     case OpenSceneAddMenu:
     {
         RECT anchor{};
@@ -3447,7 +3481,7 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         }
         if (notification->hwndFrom == app->m_assets && notification->code == NM_DBLCLK)
         {
-            app->OpenSelectedAssetFolder();
+            app->OpenAsset(reinterpret_cast<const NMITEMACTIVATE*>(lParam)->iItem);
             return 0;
         }
         if (notification->hwndFrom == app->m_assets && notification->code == LVN_BEGINDRAG &&
