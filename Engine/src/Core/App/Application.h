@@ -68,6 +68,8 @@ private:
     enum class AssetKind { Text, CSharp, Cpp };
     void CreateAssetFile(AssetKind kind);
     void CreateAssetFolder();
+    bool IsAssetFolder(int index) const;
+    bool RenameAssetFolder(int index, std::wstring_view name);
     void SelectAsset(const std::wstring& name);
     bool CreateConsolePanel();
     enum class ProjectDialog { Open, New, SaveAs };

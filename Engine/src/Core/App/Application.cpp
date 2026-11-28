@@ -75,7 +75,7 @@ enum Command : UINT
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
-    ToggleConsoleWarnings, NewAssetFolder
+    ToggleConsoleWarnings, NewAssetFolder, RenameAssetFolderCommand
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -1024,7 +1024,8 @@ bool Application::CreateAssetsPanel()
     m_assetFolders = control(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY,
         10, 27, 100, ConsoleHeight - 34, AssetFolders);
     m_assets = control(WC_LISTVIEWW, nullptr, WS_TABSTOP | WS_BORDER | LVS_ICON | LVS_AUTOARRANGE |
-        LVS_SINGLESEL | LVS_SHAREIMAGELISTS | LVS_NOCOLUMNHEADER, 116, 27, AssetsWidth - 126, ConsoleHeight - 34, AssetList);
+        LVS_SINGLESEL | LVS_SHAREIMAGELISTS | LVS_NOCOLUMNHEADER | LVS_EDITLABELS,
+        116, 27, AssetsWidth - 126, ConsoleHeight - 34, AssetList);
     if (!m_assetLocation || !add || !import || !m_assetUp || !m_assetSearch || !m_assetFolders || !m_assets)
     {
         LogError("Could not create the assets panel.");
@@ -1207,6 +1208,8 @@ void Application::ShowAssetMenu(POINT point)
     AppendMenuW(scripts, MF_STRING, NewCppScript, L"C++ Script");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scripts), L"New Script");
     AppendMenuW(menu, MF_STRING, NewAssetFolder, L"New Folder");
+    if (IsAssetFolder(ListView_GetNextItem(m_assets, -1, LVNI_SELECTED)))
+        AppendMenuW(menu, MF_STRING, RenameAssetFolderCommand, L"Rename Folder\tF2");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, RefreshAssetList, L"Refresh");
     AppendMenuW(menu, MF_STRING, ToggleAssetsList, m_assetsListView ? L"Show Asset Cards" : L"Show Asset List");
@@ -1293,6 +1296,41 @@ void Application::CreateAssetFolder()
         }
     }
     LogError("Could not find an available asset folder name.");
+}
+
+bool Application::IsAssetFolder(int index) const
+{
+    if (index < 0 || static_cast<std::size_t>(index) >= m_visibleAssets.size() || !CheckAssetDirectory())
+        return false;
+    const auto attributes = GetFileAttributesW((AssetDirectory() / m_visibleAssets[index]).c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+bool Application::RenameAssetFolder(int index, std::wstring_view name)
+{
+    if (!IsAssetFolder(index))
+        return false;
+    if (name.empty() || name == L"." || name == L".." || name.back() == L'.' || name.back() == L' ' ||
+        name.find_first_of(L"<>:\"/\\|?*") != name.npos ||
+        std::ranges::any_of(name, [](wchar_t character) { return character < L' '; }))
+    {
+        LogWarning("Enter a valid folder name.");
+        return false;
+    }
+    const auto& previous = m_visibleAssets[index];
+    if (previous.native() == name)
+        return true;
+    const auto directory = AssetDirectory();
+    // Rename without replacement so an existing asset can never be overwritten.
+    if (!MoveFileExW((directory / previous).c_str(), (directory / std::wstring(name)).c_str(), 0))
+    {
+        LogWin32Error("Rename asset folder", GetLastError());
+        return false;
+    }
+    LogInfo("Asset folder renamed.");
+    PostMessageW(m_window, WM_COMMAND, RefreshAssetList, 0);
+    return true;
 }
 
 void Application::CreateAssetFile(AssetKind kind)
@@ -2237,6 +2275,11 @@ void Application::StartReloadedPreview()
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (message.hwnd == m_assets && message.message == WM_KEYDOWN && message.wParam == VK_F2)
+    {
+        HandleCommand(RenameAssetFolderCommand);
+        return true;
+    }
     if (message.message == WM_KEYDOWN && message.wParam == VK_RETURN)
     {
         const auto focused = std::ranges::find(m_inspectorNumbers, message.hwnd);
@@ -2499,6 +2542,13 @@ void Application::HandleCommand(UINT command)
     case NewAssetFolder:
         CreateAssetFolder();
         return;
+    case RenameAssetFolderCommand:
+    {
+        const int index = ListView_GetNextItem(m_assets, -1, LVNI_SELECTED);
+        if (IsAssetFolder(index))
+            ListView_EditLabel(m_assets, index);
+        return;
+    }
     case Play:
         if (m_playback != Playback::Playing)
         {
@@ -3030,6 +3080,14 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     if (app && message == WM_NOTIFY)
     {
         const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
+        if (notification->hwndFrom == app->m_assets &&
+            (notification->code == LVN_BEGINLABELEDITW || notification->code == LVN_ENDLABELEDITW))
+        {
+            const auto& item = reinterpret_cast<const NMLVDISPINFOW*>(lParam)->item;
+            if (notification->code == LVN_BEGINLABELEDITW)
+                return app->IsAssetFolder(item.iItem) ? FALSE : TRUE;
+            return item.pszText && app->RenameAssetFolder(item.iItem, item.pszText);
+        }
         if (notification->hwndFrom == app->m_assets && notification->code == NM_DBLCLK)
         {
             app->OpenSelectedAssetFolder();
