@@ -890,7 +890,8 @@ void ReportBuildDiagnostics(const std::filesystem::path& path)
 
         // MSVC and the C# compiler include a file and location before the severity.
         const bool error = line.find(": error ") != std::string::npos ||
-            line.find(": fatal error ") != std::string::npos || line.starts_with("CMake Error");
+            line.find(": fatal error ") != std::string::npos || line.starts_with("CMake Error") ||
+            line.starts_with("Hiro build error:");
         const bool warning = line.find(": warning ") != std::string::npos || line.starts_with("CMake Warning");
         if ((!error && !warning) || std::ranges::find(reported, line) != reported.end())
             continue;
