@@ -832,10 +832,8 @@ void Application::RunSavedProject()
 {
     if (!ChooseSavedVersion(L"Run Project"))
         return;
-    const auto executable = CurrentExecutable();
-    std::filesystem::path gameplayBinaries;
-    if (executable && PrepareEditorPlay(&gameplayBinaries) && LaunchSavedProject(*executable, gameplayBinaries))
-        LogInfo("Game launched in a separate window.");
+    if (PrepareEditorPlay(BuildAction::Run))
+        ContinueStandaloneAction(BuildAction::Run, {});
 }
 
 bool Application::LaunchSavedProject(const std::filesystem::path& executable, const std::filesystem::path& gameplayBinaries)
@@ -891,17 +889,6 @@ void ReportBuildDiagnostics(const std::filesystem::path& path)
 
 constexpr UINT_PTR PreviewBuildTimer = 1;
 
-HRESULT CALLBACK BuildProgress(HWND window, UINT notification, WPARAM button, LPARAM, LONG_PTR data)
-{
-    const auto process = reinterpret_cast<HANDLE>(data);
-    if (notification == TDN_CREATED)
-        SendMessageW(window, TDM_SET_PROGRESS_BAR_MARQUEE, TRUE, 35);
-    if (notification == TDN_TIMER && WaitForSingleObject(process, 0) != WAIT_TIMEOUT)
-        SendMessageW(window, TDM_CLICK_BUTTON, IDOK, 0);
-    if (notification == TDN_BUTTON_CLICKED && button == IDOK && WaitForSingleObject(process, 0) == WAIT_TIMEOUT)
-        return S_FALSE;
-    return S_OK;
-}
 }
 
 void Application::ShowBuildState(BuildState state, std::optional<Clock::duration> elapsed)
@@ -928,7 +915,7 @@ void Application::ShowBuildState(BuildState state, std::optional<Clock::duration
     RedrawWindow(m_buildStatus, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
 }
 
-bool Application::PrepareEditorPlay(std::filesystem::path* standaloneBinaries)
+bool Application::PrepareEditorPlay(BuildAction action)
 {
     if (m_skipPreviewBuild || m_projectPath.empty())
         return true;
@@ -966,37 +953,18 @@ bool Application::PrepareEditorPlay(std::filesystem::path* standaloneBinaries)
         return false;
     }
     CloseHandle(process.hThread);
-    const PreviewBuild build{process.hProcess, output,
-        stampError ? std::nullopt : std::optional{priorBuild}, Clock::now()};
-    if (!standaloneBinaries)
+    if (!SetTimer(m_window, PreviewBuildTimer, 40, nullptr))
     {
-        if (!SetTimer(m_window, PreviewBuildTimer, 40, nullptr))
-        {
-            LogWin32Error("Start preview build timer", GetLastError());
-            CloseHandle(build.process);
-            ShowBuildState(BuildState::Failed);
-            return false;
-        }
-        // Play resumes from the window message loop after the compiler exits.
-        m_previewBuild = build;
-        UpdateTransport();
+        LogWin32Error("Start preview build timer", GetLastError());
+        CloseHandle(process.hProcess);
+        ShowBuildState(BuildState::Failed);
         return false;
     }
-    if (WaitForSingleObject(process.hProcess, 180) == WAIT_TIMEOUT)
-    {
-        ShowBuildState(BuildState::Building);
-        TASKDIALOGCONFIG dialog{sizeof(dialog)};
-        dialog.hwndParent = m_window;
-        dialog.dwFlags = TDF_SHOW_MARQUEE_PROGRESS_BAR | TDF_CALLBACK_TIMER;
-        dialog.dwCommonButtons = TDCBF_OK_BUTTON;
-        dialog.pszWindowTitle = L"Hiro";
-        dialog.pszMainInstruction = L"Building gameplay code";
-        dialog.pszContent = L"The preview will open when compilation succeeds.";
-        dialog.pfCallback = BuildProgress;
-        dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(process.hProcess);
-        TaskDialogIndirect(&dialog, nullptr, nullptr, nullptr);
-    }
-    return FinishPreviewBuild(build, standaloneBinaries);
+    // Resume the requested action from the window message loop after the compiler exits.
+    m_previewBuild = PreviewBuild{action, process.hProcess, output,
+        stampError ? std::nullopt : std::optional{priorBuild}, Clock::now()};
+    UpdateTransport();
+    return false;
 }
 
 void Application::PollPreviewBuild()
@@ -1013,13 +981,17 @@ void Application::PollPreviewBuild()
     KillTimer(m_window, PreviewBuildTimer);
     auto build = std::move(*m_previewBuild);
     m_previewBuild.reset();
-    const bool succeeded = FinishPreviewBuild(build, nullptr);
+    const bool succeeded = FinishPreviewBuild(build);
     UpdateTransport();
-    if (succeeded)
+    if (!succeeded)
+        return;
+    if (build.action == BuildAction::Play)
         StartReloadedPreview();
+    else
+        ContinueStandaloneAction(build.action, build.output / L"bin");
 }
 
-bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem::path* standaloneBinaries)
+bool Application::FinishPreviewBuild(const PreviewBuild& build)
 {
     const auto elapsed = Clock::now() - build.started;
     const auto& output = build.output;
@@ -1060,9 +1032,8 @@ bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem:
         return false;
     }
     const auto binaries = output / L"bin";
-    if (standaloneBinaries)
+    if (build.action != BuildAction::Play)
     {
-        *standaloneBinaries = binaries;
         ShowBuildState(success, elapsed);
         return true;
     }
@@ -1107,9 +1078,19 @@ void Application::ExportSavedProject()
 {
     if (!ChooseSavedVersion(L"Export Game"))
         return;
-    std::filesystem::path gameplayBinaries;
-    if (!PrepareEditorPlay(&gameplayBinaries))
+    if (PrepareEditorPlay(BuildAction::Export))
+        ContinueStandaloneAction(BuildAction::Export, {});
+}
+
+void Application::ContinueStandaloneAction(BuildAction action, const std::filesystem::path& gameplayBinaries)
+{
+    if (action == BuildAction::Run)
+    {
+        const auto executable = CurrentExecutable();
+        if (executable && LaunchSavedProject(*executable, gameplayBinaries))
+            LogInfo("Game launched in a separate window.");
         return;
+    }
     const auto destination = ExportGame(m_projectPath, gameplayBinaries);
     if (!destination)
     {

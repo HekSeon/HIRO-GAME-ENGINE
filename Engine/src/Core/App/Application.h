@@ -79,15 +79,18 @@ private:
     void ChooseProject(ProjectDialog action);
     bool SaveCurrentProject();
     void RunSavedProject();
-    bool PrepareEditorPlay(std::filesystem::path* standaloneBinaries = nullptr);
+    enum class BuildAction { Play, Run, Export };
+    bool PrepareEditorPlay(BuildAction action = BuildAction::Play);
     struct PreviewBuild
     {
+        BuildAction action;
         HANDLE process;
         std::filesystem::path output;
         std::optional<std::filesystem::file_time_type> priorStamp;
         Clock::time_point started;
     };
-    bool FinishPreviewBuild(const PreviewBuild& build, std::filesystem::path* standaloneBinaries);
+    bool FinishPreviewBuild(const PreviewBuild& build);
+    void ContinueStandaloneAction(BuildAction action, const std::filesystem::path& gameplayBinaries);
     void PollPreviewBuild();
     enum class BuildState { Idle, Building, Cached, Succeeded, Failed };
     void ShowBuildState(BuildState state, std::optional<Clock::duration> elapsed = std::nullopt);
