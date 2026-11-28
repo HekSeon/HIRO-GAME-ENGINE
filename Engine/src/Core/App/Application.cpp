@@ -98,7 +98,7 @@ enum Command : UINT
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
-    ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground
+    ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground, OpenSceneAddMenu
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -469,7 +469,12 @@ void Application::LayoutEditor()
                     width += m_inspectorWidth - InspectorWidth;
             }
             else if (x < SceneWidth)
-                width += sceneWidth - SceneWidth;
+            {
+                if (child == m_sceneAdd)
+                    x += sceneWidth - SceneWidth;
+                else
+                    width += sceneWidth - SceneWidth;
+            }
             if (contentHeight < ViewportHeight)
             {
                 y = ToolbarHeight + MulDiv(y - ToolbarHeight, contentHeight, ViewportHeight);
@@ -1423,6 +1428,22 @@ void Application::ShowAssetMenu(POINT point)
         HandleCommand(command);
 }
 
+void Application::ShowSceneAddMenu(POINT point)
+{
+    const HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return;
+    const UINT flags = MF_STRING | (m_playback == Playback::Stopped &&
+        m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED);
+    AppendMenuW(menu, flags, AddTriangle, L"Add Triangle");
+    AppendMenuW(menu, flags, AddQuad, L"Add Plane");
+    const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
+        point.x, point.y, 0, m_window, nullptr);
+    DestroyMenu(menu);
+    if (command)
+        HandleCommand(command);
+}
+
 void Application::ImportAsset()
 {
     if (m_projectPath.empty())
@@ -1808,7 +1829,9 @@ bool Application::CreateScenePanels()
 
     constexpr int panelTop = ToolbarHeight + 10;
     constexpr int inspectorLeft = SceneWidth + ViewportWidth + 10;
-    const HWND sceneTitle = create(L"STATIC", L"Scene", SS_LEFT, 10, panelTop, SceneWidth - 20, 23);
+    const HWND sceneTitle = create(L"STATIC", L"Scene", SS_LEFT, 10, panelTop, SceneWidth - 48, 23);
+    m_sceneAdd = create(L"BUTTON", L"+", BS_OWNERDRAW | WS_TABSTOP,
+        SceneWidth - 34, panelTop, 24, 22, OpenSceneAddMenu);
     m_sceneSearch = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         10, panelTop + 26, SceneWidth - 20, 22, SceneSearch);
     m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
@@ -1835,7 +1858,7 @@ bool Application::CreateScenePanels()
         panelTop + 360, InspectorWidth - 76, 22, PlayerScript);
     m_removeScript = create(L"BUTTON", L"Remove", BS_OWNERDRAW, inspectorLeft + InspectorWidth - 72,
         panelTop + 360, 52, 22, RemoveScript);
-    if (!sceneTitle || !m_sceneList || !m_sceneSearch || !m_nameField || !m_renameButton ||
+    if (!sceneTitle || !m_sceneAdd || !m_sceneList || !m_sceneSearch || !m_nameField || !m_renameButton ||
         !inspectorTitle || !m_inspectorTitle || !m_inspectorReset ||
         !m_inspectorTint || !m_inspectorPlayer || !m_inspectorObstacle || !m_inspectorGoal || !m_playerScript || !m_removeScript)
     {
@@ -2721,6 +2744,13 @@ void Application::HandleCommand(UINT command)
         return;
     switch (command)
     {
+    case OpenSceneAddMenu:
+    {
+        RECT anchor{};
+        GetWindowRect(m_sceneAdd, &anchor);
+        ShowSceneAddMenu({anchor.left, anchor.bottom});
+        return;
+    }
     case RefreshAssetList:
         RefreshAssets();
         return;
@@ -3267,19 +3297,7 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         }
         if (source == app->m_sceneList)
         {
-            const HMENU menu = CreatePopupMenu();
-            if (menu)
-            {
-                const UINT flags = MF_STRING | (app->m_playback == Playback::Stopped &&
-                    app->m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED);
-                AppendMenuW(menu, flags, AddTriangle, L"Add Triangle");
-                AppendMenuW(menu, flags, AddQuad, L"Add Plane");
-                const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
-                    point.x, point.y, 0, window, nullptr);
-                DestroyMenu(menu);
-                if (command)
-                    app->HandleCommand(command);
-            }
+            app->ShowSceneAddMenu(point);
             return 0;
         }
         const auto capture = std::ranges::find(app->m_keyCaptureButtons, source);

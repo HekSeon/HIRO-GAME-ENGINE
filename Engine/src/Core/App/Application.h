@@ -66,6 +66,7 @@ private:
     void SetKeyCapture(int index);
     void ApplyPlayerFields();
     void ShowAssetMenu(POINT point);
+    void ShowSceneAddMenu(POINT point);
     void ImportAsset();
     enum class AssetKind { CSharp, Cpp };
     void CreateAssetFile(AssetKind kind);
@@ -181,6 +182,7 @@ private:
     HWND m_assetLocation = nullptr;
     HWND m_assetUp = nullptr;
     HWND m_sceneList = nullptr;
+    HWND m_sceneAdd = nullptr;
     HWND m_sceneSearch = nullptr;
     HWND m_nameField = nullptr;
     HWND m_renameButton = nullptr;
