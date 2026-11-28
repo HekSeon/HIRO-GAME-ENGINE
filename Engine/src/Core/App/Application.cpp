@@ -952,8 +952,7 @@ bool Application::PrepareEditorPlay(BuildAction action)
                 ShowBuildState(BuildState::Failed);
                 return false;
             }
-            cacheRoot = settings.parent_path() / L"PreviewBuilds" / HIRO_VERSION /
-                std::format(L"{:x}", std::hash<std::filesystem::path>{}(sdk));
+            cacheRoot = settings.parent_path() / L"PreviewBuilds";
         }
     }
     const auto script = source / L"cmake/BuildPreview.cmake";
@@ -975,7 +974,13 @@ bool Application::PrepareEditorPlay(BuildAction action)
     const auto assets = std::filesystem::absolute(m_projectPath).parent_path().append(L"Assets").lexically_normal();
     auto output = cacheRoot / std::format(L"ninja-cs-{}-vk-{}", csharp, vulkan);
     // Keep each project's build and loaded gameplay fingerprint independent.
-    if (assets != (source / L"SamplePlatformer/Assets").lexically_normal())
+    if (installedSdk)
+    {
+        // Leave room for MSVC and CMake's nested object paths in a user profile.
+        const auto key = std::format(L"{}|{}|{}|{}", source.native(), assets.native(), HIRO_VERSION, csharp);
+        output = cacheRoot / std::format(L"{:x}", std::hash<std::wstring>{}(key));
+    }
+    else if (assets != (source / L"SamplePlatformer/Assets").lexically_normal())
         output /= std::filesystem::path(L"projects") / std::format(L"{:x}", std::hash<std::filesystem::path>{}(assets));
     const auto stamp = output / L"source.sha256";
     std::error_code stampError;

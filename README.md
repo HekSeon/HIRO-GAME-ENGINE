@@ -1,4 +1,12 @@
-# Hiro v0.9.10
+# Hiro v1.0.0
+
+Hiro is a Windows 2D game engine and editor. Open the mixed-language platformer to try native C++ movement, a managed C# goal and Play reload in one project.
+
+```powershell
+.\HIROEngine.exe --editor --project Projects/SamplePlatformer/MixedPlatformer.hiro
+```
+
+The editor supports DirectX 11, DirectX 12, OpenGL and optional Vulkan. Script assignment in this release uses the Player and Goal entry points.
 
 Run `./tests/PlayReload.ps1 -Editor <path-to-HIROEngine.exe>` from an interactive Windows desktop with C# build support to verify Play reload and cache behavior. The test creates its own project copy and captures the running scene.
 
@@ -12,8 +20,6 @@ The Play build checks C++ helper headers under Assets. If sources change during 
 Play builds the open project's `Assets/Player.cpp`, `Goal.cpp`, `Player.cs` and `Goal.cs` entry points and uses the bundled equivalents for missing files. Native scripts can also provide `Player.h` and `Goal.h` in the same folder. Each project's preview keeps its own build cache.
 Add C# helper classes anywhere under the project's Assets folder. Play compiles them with the Player and Goal entry points and reloads changes in the same editor window.
 C++ helper implementations (`.cpp`, `.cc`, `.cxx`) under Assets are compiled into the same gameplay module as the native entry points.
-
-Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
 Use the editor's **Window** menu to focus the Scene, Assets or Console panel.
 Use **Search scene** to filter objects by name. Clear the query to show the full scene list.
@@ -90,7 +96,7 @@ To set the 2D camera, add `camera=x,y,zoom` to a `.hiro` project. The center coo
 
 C++ gameplay code can include `<Hiro/Camera2D.h>` and adjust the camera in `Hiro::Game::UpdateCamera` in `Game/Native/BackgroundScript.h`. The callback receives the saved camera each frame. For example, set `camera.position = {25, 0};` and `camera.zoomPercent = 150;` to override the gameplay view. Press Play to build and load changes to the callback.
 
-With C# enabled, `Hiro.Game.BackgroundScript.UpdateCamera` in `Game/Managed/BackgroundScript.cs` receives the camera after the C++ callback. Use its `ref Camera2D` argument to update `X`, `Y`, or `ZoomPercent` before rendering. Rebuild Hiro to load the updated assembly.
+With C# enabled, `Hiro.Game.BackgroundScript.UpdateCamera` in `Game/Managed/BackgroundScript.cs` receives the camera after the C++ callback. Use its `ref Camera2D` argument to update `X`, `Y`, or `ZoomPercent` before rendering. Press Play to load the updated assembly.
 
 ## Log from gameplay code
 
@@ -104,7 +110,7 @@ Log.Warning("Spawn point is obstructed.");
 Log.Error("Could not load the player.");
 ```
 
-The editor and terminal show warnings in yellow and errors in red. Use **Warnings** or **Errors only** to filter the Console. **Show all** restores the full log and **Copy** copies the visible entries.
+The editor and terminal show warnings in yellow and errors in red. Use **Warnings** or **Errors** to filter the Console. Click the active filter again to restore the full log. **Copy** copies the visible entries.
 
 To change the saved zoom in the editor, select **Edit → Engine Settings → Camera Zoom** and save the project. The presets preserve the camera center.
 
