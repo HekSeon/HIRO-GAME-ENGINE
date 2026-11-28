@@ -1367,6 +1367,7 @@ bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
     ReleaseCapture();
     if (valid)
     {
+        const auto previous = CurrentSceneEdit();
         if (goal)
         {
             m_goalScript = managed ? GoalScript::Managed : GoalScript::Native;
@@ -1381,6 +1382,7 @@ bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
         SyncSceneListSelection();
         ShowInspectorSelection();
         UpdateProjectControls();
+        RecordSceneEdit(previous);
         LogInfo(goal ? (managed ? "Assigned Goal.cs." : "Assigned Goal.cpp.") :
             (managed ? "Assigned Player.cs to the player." : "Assigned Player.cpp to the player."));
     }
@@ -2134,7 +2136,8 @@ void Application::ApplyInspectorNumber(std::size_t index)
 
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
-    return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh, m_obstacles, m_goalMesh};
+    return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh, m_obstacles, m_goalMesh,
+        m_managedPlayer, m_playerScriptRemoved, m_goalScript};
 }
 
 void Application::SetSelectedTint(COLORREF tint)
@@ -2147,8 +2150,9 @@ void Application::SetSelectedTint(COLORREF tint)
 
 void Application::UpdateEditMenu() const
 {
-    EnableMenuItem(m_editMenu, UndoScene, MF_BYCOMMAND | (m_undo.empty() ? MF_GRAYED : MF_ENABLED));
-    EnableMenuItem(m_editMenu, RedoScene, MF_BYCOMMAND | (m_redo.empty() ? MF_GRAYED : MF_ENABLED));
+    const bool editable = m_playback == Playback::Stopped;
+    EnableMenuItem(m_editMenu, UndoScene, MF_BYCOMMAND | (editable && !m_undo.empty() ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_editMenu, RedoScene, MF_BYCOMMAND | (editable && !m_redo.empty() ? MF_ENABLED : MF_GRAYED));
 }
 
 void Application::RecordSceneEdit(SceneEdit previous)
@@ -2178,6 +2182,9 @@ void Application::RestoreSceneEdit(bool redo)
     m_playerMesh = edit.player;
     m_obstacles = edit.obstacles;
     m_goalMesh = edit.goal;
+    m_managedPlayer = edit.managedPlayer;
+    m_playerScriptRemoved = edit.playerScriptRemoved;
+    m_goalScript = edit.goalScript;
     RefreshSceneList();
     ShowInspectorSelection();
     UpdateEditMenu();
@@ -2772,15 +2779,19 @@ void Application::HandleCommand(UINT command)
         m_playback = Playback::Stopped;
         break;
     case RemoveScript:
+    {
         if (m_playback != Playback::Stopped || !IsPlatformer())
             return;
+        const auto previous = CurrentSceneEdit();
         if (m_sceneSelection == m_playerMesh + 1)
             m_playerScriptRemoved = true;
         else if (m_goalMesh >= 0 && m_sceneSelection == static_cast<size_t>(m_goalMesh) + 1)
             m_goalScript = GoalScript::None;
         ShowInspectorSelection();
         UpdateProjectControls();
+        RecordSceneEdit(previous);
         return;
+    }
     case CaptureLeftKey:
     case CaptureRightKey:
     case CaptureJumpKey:
@@ -2929,6 +2940,8 @@ void Application::HandleCommand(UINT command)
     }
     case UndoScene:
     case RedoScene:
+        if (m_playback != Playback::Stopped)
+            return;
         if (m_dragEdit)
             ReleaseCapture();
         RestoreSceneEdit(command == RedoScene);
@@ -3095,6 +3108,7 @@ void Application::HandleCommand(UINT command)
 
 void Application::UpdateTransport() const
 {
+    UpdateEditMenu();
     EnableWindow(m_nameField, m_playback == Playback::Stopped);
     EnableWindow(m_renameButton, m_playback == Playback::Stopped);
     for (const HWND number : m_inspectorNumbers)

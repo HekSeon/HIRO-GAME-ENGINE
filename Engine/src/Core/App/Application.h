@@ -115,6 +115,9 @@ private:
         size_t player;
         std::uint32_t obstacles;
         int goal;
+        bool managedPlayer;
+        bool playerScriptRemoved;
+        GoalScript goalScript;
         bool operator==(const SceneEdit&) const = default;
     };
     SceneEdit CurrentSceneEdit() const;
