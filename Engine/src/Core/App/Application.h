@@ -89,7 +89,7 @@ private:
     bool FinishPreviewBuild(const PreviewBuild& build, std::filesystem::path* standaloneBinaries);
     void PollPreviewBuild();
     enum class BuildState { Idle, Building, Cached, Succeeded, Failed };
-    void ShowBuildState(BuildState state);
+    void ShowBuildState(BuildState state, std::optional<Clock::duration> elapsed = std::nullopt);
     bool ZoomViewportAt(POINT screenPoint, int wheelDelta);
     bool LaunchSavedProject(const std::filesystem::path& executable, const std::filesystem::path& gameplayBinaries);
     void ExportSavedProject();

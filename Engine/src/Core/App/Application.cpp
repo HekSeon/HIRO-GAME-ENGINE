@@ -795,7 +795,7 @@ HRESULT CALLBACK BuildProgress(HWND window, UINT notification, WPARAM button, LP
 }
 }
 
-void Application::ShowBuildState(BuildState state)
+void Application::ShowBuildState(BuildState state, std::optional<Clock::duration> elapsed)
 {
     m_buildState = state;
     if (m_buildProgress)
@@ -804,14 +804,18 @@ void Application::ShowBuildState(BuildState state)
         ShowWindow(m_buildProgress, showProgress ? SW_SHOWNA : SW_HIDE);
         SendMessageW(m_buildProgress, PBM_SETMARQUEE, showProgress, 30);
     }
+    std::wstring status;
     switch (state)
     {
-    case BuildState::Idle: SetWindowTextW(m_buildStatus, L""); break;
-    case BuildState::Building: SetWindowTextW(m_buildStatus, L"Building gameplay..."); break;
-    case BuildState::Cached: SetWindowTextW(m_buildStatus, L"Build up to date"); break;
-    case BuildState::Succeeded: SetWindowTextW(m_buildStatus, L"Build succeeded"); break;
-    case BuildState::Failed: SetWindowTextW(m_buildStatus, L"Build failed"); break;
+    case BuildState::Idle: break;
+    case BuildState::Building: status = L"Building gameplay..."; break;
+    case BuildState::Cached: status = L"Build up to date"; break;
+    case BuildState::Succeeded: status = L"Build succeeded"; break;
+    case BuildState::Failed: status = L"Build failed"; break;
     }
+    if (elapsed && (state == BuildState::Succeeded || state == BuildState::Failed))
+        status += std::format(L" ({:.2f} s)", std::chrono::duration<double>(*elapsed).count());
+    SetWindowTextW(m_buildStatus, status.c_str());
     RedrawWindow(m_buildStatus, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
 }
 
@@ -908,6 +912,7 @@ void Application::PollPreviewBuild()
 
 bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem::path* standaloneBinaries)
 {
+    const auto elapsed = Clock::now() - build.started;
     const auto& output = build.output;
     const auto stamp = output / L"source.sha256";
     DWORD result = STILL_ACTIVE;
@@ -915,7 +920,7 @@ bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem:
     CloseHandle(build.process);
     if (result != 0)
     {
-        ShowBuildState(BuildState::Failed);
+        ShowBuildState(BuildState::Failed, elapsed);
         const auto log = output / L"build.log";
         const auto path = log.u8string();
         LogError(std::format("Gameplay build failed. Build log: {}",
@@ -944,25 +949,25 @@ bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem:
         ReportBuildDiagnostics(output / L"build.log");
     if (fingerprint.empty() || !executable)
     {
-        ShowBuildState(BuildState::Failed);
+        ShowBuildState(BuildState::Failed, elapsed);
         return false;
     }
     const auto binaries = output / L"bin";
     if (standaloneBinaries)
     {
         *standaloneBinaries = binaries;
-        ShowBuildState(success);
+        ShowBuildState(success, elapsed);
         return true;
     }
     if (fingerprint == m_loadedPreviewFingerprint || fingerprint == readFingerprint(executable->parent_path() / L"source.sha256"))
     {
-        ShowBuildState(success);
+        ShowBuildState(success, elapsed);
         return true;
     }
 
     if (!m_nativePlayer->Reload(binaries / L"HiroNativePlayer.dll"))
     {
-        ShowBuildState(BuildState::Failed);
+        ShowBuildState(BuildState::Failed, elapsed);
         MessageBoxW(m_window, L"Could not load the rebuilt player module. See the console for details.",
             L"Hiro", MB_OK | MB_ICONERROR);
         return false;
@@ -975,7 +980,7 @@ bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem:
     if (nextManaged.empty() || (nextManaged != m_loadedManagedFingerprint &&
         !m_managedGame->Reload(binaries / L"Managed/Hiro.Game.dll")))
     {
-        ShowBuildState(BuildState::Failed);
+        ShowBuildState(BuildState::Failed, elapsed);
         LogError("Could not load the rebuilt C# gameplay. Preview was not started.");
         MessageBoxW(m_window, L"Could not load C# gameplay. See the console for details.",
             L"Hiro", MB_OK | MB_ICONERROR);
@@ -986,7 +991,7 @@ bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem:
     m_loadedManagedFingerprint = nextManaged;
 #endif
     m_loadedPreviewFingerprint = fingerprint;
-    ShowBuildState(success);
+    ShowBuildState(success, elapsed);
     LogInfo("C++ player and goal code reloaded in the editor.");
     return true;
 }
