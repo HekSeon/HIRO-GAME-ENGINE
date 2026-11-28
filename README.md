@@ -1,4 +1,4 @@
-# Hiro v0.9.4
+# Hiro v0.9.5
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -37,6 +37,7 @@ Select an Assets folder and press **F2** or choose **Rename Folder** to edit its
 Drag the vertical divider lines to resize the Scene, Inspector, Assets and Console panels.
 Drag the horizontal divider above Assets and Console to set the height of the bottom row.
 Hiro remembers the panel sizes between sessions in `%LOCALAPPDATA%/Hiro/EditorLayout.ini`.
+Choose **Window → Reset Panel Layout** to restore and save the default sizes.
 
 The Assets browser shows folders on the left and file cards on the right. Double-click a folder to browse it, or use the search box to filter the cards in the current folder. Right-click inside the Assets browser and choose **New Folder** or **New Script** to create an item in the current folder.
 

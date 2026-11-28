@@ -99,7 +99,7 @@ enum Command : UINT
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
     ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground, OpenSceneAddMenu, OpenAssetScript,
-    AssignSelectedAssetScript
+    AssignSelectedAssetScript, ResetEditorLayout
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -308,10 +308,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_nativePlayer = &nativePlayer;
     m_managedGame = managedGame;
     m_instance = instance;
-    m_sceneWidth = SceneWidth;
-    m_inspectorWidth = InspectorWidth;
-    m_assetsWidth = AssetsWidth;
-    m_bottomPanelHeight = ConsoleHeight;
+    ResetPanelLayout();
     LoadPanelLayout();
     m_projectPath = projectPath;
     m_customColors.fill(RGB(255, 255, 255));
@@ -414,6 +411,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING, ToggleViewportSnap, L"&Snap to Grid");
     AppendMenuW(window, MF_STRING, ResetViewportCamera, L"Reset Camera View");
     AppendMenuW(window, MF_STRING, ToggleGameBackground, L"Show Game Background");
+    AppendMenuW(window, MF_STRING, ResetEditorLayout, L"Reset Panel Layout");
     AppendMenuW(window, MF_STRING, FrameSelected, L"&Frame Selected\tCtrl+F");
     AppendMenuW(window, MF_STRING, ToggleAssetsList, L"Assets &List View");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(window), L"&Window");
@@ -625,6 +623,14 @@ void Application::LayoutEditor()
     if (m_assetsListView)
         ListView_SetColumnWidth(m_assets, 0, LVSCW_AUTOSIZE_USEHEADER);
     InvalidateRect(m_window, nullptr, TRUE);
+}
+
+void Application::ResetPanelLayout()
+{
+    m_sceneWidth = SceneWidth;
+    m_inspectorWidth = InspectorWidth;
+    m_assetsWidth = AssetsWidth;
+    m_bottomPanelHeight = ConsoleHeight;
 }
 
 void Application::LoadPanelLayout()
@@ -3074,6 +3080,13 @@ void Application::HandleCommand(UINT command)
         SetWindowTextW(m_viewportToolbar[4], m_showGameBackground ? L"BG: Game" : L"BG: Edit");
         CheckMenuItem(GetMenu(m_window), ToggleGameBackground,
             MF_BYCOMMAND | (m_showGameBackground ? MF_CHECKED : MF_UNCHECKED));
+        return;
+    case ResetEditorLayout:
+        if (m_activeDivider != PanelDivider::None)
+            ReleaseCapture();
+        ResetPanelLayout();
+        LayoutEditor();
+        SavePanelLayout();
         return;
     case FrameSelected:
         if (!IsPreviewActive() && m_sceneSelection != 0 && !m_dragEdit && !m_cameraPanOrigin)

@@ -137,6 +137,7 @@ private:
     void CaptureLayout();
     void LayoutEditor();
     void LoadPanelLayout();
+    void ResetPanelLayout();
     void SavePanelLayout() const;
     enum class PanelDivider { None, Scene, Inspector, Assets, Bottom };
     PanelDivider DividerAt(POINT point) const;
