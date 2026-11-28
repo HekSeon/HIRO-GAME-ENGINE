@@ -10,6 +10,21 @@ function(hiro_gameplay_sources source assets)
     endforeach()
 endfunction()
 
+function(hiro_native_sources source assets output)
+    hiro_gameplay_sources("${source}" "${assets}")
+    # Generated build systems can detect new translation units between CMake runs.
+    if(NOT CMAKE_SCRIPT_MODE_FILE)
+        set(configure_dependency CONFIGURE_DEPENDS)
+    endif()
+    file(GLOB_RECURSE scripts LIST_DIRECTORIES false ${configure_dependency}
+        "${assets}/*.cpp" "${assets}/*.cc" "${assets}/*.cxx"
+        "${assets}/*.h" "${assets}/*.hh" "${assets}/*.hpp" "${assets}/*.hxx" "${assets}/*.inl")
+    list(APPEND scripts "${hiro_Player_cpp}" "${hiro_Player_h}" "${hiro_Goal_cpp}" "${hiro_Goal_h}")
+    list(REMOVE_DUPLICATES scripts)
+    list(SORT scripts)
+    set(${output} "${scripts}" PARENT_SCOPE)
+endfunction()
+
 function(hiro_managed_sources source assets output)
     hiro_gameplay_sources("${source}" "${assets}")
     file(GLOB_RECURSE runtime LIST_DIRECTORIES false

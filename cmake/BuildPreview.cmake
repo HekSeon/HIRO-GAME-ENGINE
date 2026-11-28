@@ -8,13 +8,11 @@ include("${SOURCE}/cmake/GameplaySources.cmake")
 file(MAKE_DIRECTORY "${OUTPUT}")
 file(LOCK "${OUTPUT}/preview.lock" GUARD PROCESS TIMEOUT 30)
 function(preview_fingerprint output)
-    hiro_gameplay_sources("${SOURCE}" "${ASSETS}")
-    # Include project helper headers even when the entry point itself is unchanged.
     file(GLOB_RECURSE inputs LIST_DIRECTORIES false
         "${SOURCE}/Engine/include/*" "${SOURCE}/Engine/modules/*" "${SOURCE}/cmake/*"
-        "${SOURCE}/Game/Native/*"
-        "${ASSETS}/*.h" "${ASSETS}/*.hh" "${ASSETS}/*.hpp" "${ASSETS}/*.hxx" "${ASSETS}/*.inl")
-    list(APPEND inputs "${hiro_Player_cpp}" "${hiro_Player_h}" "${hiro_Goal_cpp}" "${hiro_Goal_h}")
+        "${SOURCE}/Game/Native/*")
+    hiro_native_sources("${SOURCE}" "${ASSETS}" native_inputs)
+    list(APPEND inputs ${native_inputs})
     if(CSHARP)
         hiro_managed_sources("${SOURCE}" "${ASSETS}" managed_inputs)
         list(APPEND inputs ${managed_inputs})
