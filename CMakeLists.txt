@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(HIROEngine VERSION 0.7.9 LANGUAGES CXX)
+project(HIROEngine VERSION 0.7.10 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -85,6 +85,12 @@ install(TARGETS ${PROJECT_NAME} HiroNativePlayer RUNTIME DESTINATION . LIBRARY D
 install(DIRECTORY Engine/include/ DESTINATION include)
 install(FILES LICENSE README.md DESTINATION .)
 install(FILES Game/ObstacleCourse.hiro DESTINATION Projects)
+install(FILES SamplePlatformer/Sample.hiro DESTINATION Projects/SamplePlatformer)
+# Keep the example self-contained without packaging unrelated local Assets.
+install(FILES
+    SamplePlatformer/Assets/Player.cpp SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cs
+    SamplePlatformer/Assets/Goal.cpp SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cs
+    DESTINATION Projects/SamplePlatformer/Assets)
 
 include(CTest)
 if(HIRO_ENABLE_CSHARP)

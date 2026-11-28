@@ -1,4 +1,4 @@
-# Hiro v0.7.9
+# Hiro v0.7.10
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -49,6 +49,7 @@ From the installation folder:
 ```powershell
 .\HIROEngine.exe --project Projects/ObstacleCourse.hiro
 .\HIROEngine.exe --editor --project Projects/ObstacleCourse.hiro
+.\HIROEngine.exe --editor --project Projects/SamplePlatformer/Sample.hiro
 ```
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.
