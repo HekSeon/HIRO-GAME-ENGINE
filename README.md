@@ -1,4 +1,4 @@
-# Hiro v0.6.9
+# Hiro v0.6.10
 
 Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX 12 and OpenGL rendering, and native C++ and managed C# gameplay.
 
@@ -75,7 +75,7 @@ Log.Warning("Spawn point is obstructed.");
 Log.Error("Could not load the player.");
 ```
 
-The editor and terminal show warnings in yellow and errors in red. The editor's **Errors only** filter shows error entries.
+The editor and terminal show warnings in yellow and errors in red. Use **Warnings** or **Errors only** to filter the Console. **Show all** restores the full log and **Copy** copies the visible entries.
 
 To change the saved zoom in the editor, select **Edit → Engine Settings → Camera Zoom** and save the project. The presets preserve the camera center.
 

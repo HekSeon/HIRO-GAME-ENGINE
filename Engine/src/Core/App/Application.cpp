@@ -74,7 +74,8 @@ enum Command : UINT
     AssetFolders, AssetSearch, NewAssetFile, PlayerSpeedField, PlayerJumpField, PlayerLeftField,
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
-    InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch
+    InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
+    ToggleConsoleWarnings
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -1407,7 +1408,7 @@ bool Application::CreateConsolePanel()
     m_consoleLabel = CreateWindowExW(0, L"STATIC", L"Console", WS_CHILD | WS_VISIBLE,
         left, top + 4, 65, 21, m_window, nullptr, m_instance, nullptr);
     const HWND clear = CreateWindowExW(0, L"BUTTON", L"Clear", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-        left + 72, top + 2, 56, 22, m_window,
+        left + 72, top + 2, 48, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ClearConsole)), m_instance, nullptr);
     m_console = CreateWindowExW(0, L"LISTBOX", nullptr,
         WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_OWNERDRAWFIXED |
@@ -1415,12 +1416,15 @@ bool Application::CreateConsolePanel()
         left, top + 25, width, ConsoleHeight - 32, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ConsoleId)), m_instance, nullptr);
     const HWND errors = CreateWindowExW(0, L"BUTTON", L"Errors only", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-        left + 134, top + 2, 96, 22, m_window,
+        left + 126, top + 2, 72, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ToggleConsoleErrors)), m_instance, nullptr);
+    const HWND warnings = CreateWindowExW(0, L"BUTTON", L"Warnings", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+        left + 204, top + 2, 76, 22, m_window,
+        reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ToggleConsoleWarnings)), m_instance, nullptr);
     const HWND copy = CreateWindowExW(0, L"BUTTON", L"Copy", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-        left + 236, top + 2, 56, 22, m_window,
+        left + 286, top + 2, 44, 22, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(CopyConsoleText)), m_instance, nullptr);
-    if (!m_consoleLabel || !m_console || !clear || !errors || !copy)
+    if (!m_consoleLabel || !m_console || !clear || !errors || !warnings || !copy)
     {
         LogError("Could not create the editor console.");
         return false;
@@ -1440,7 +1444,7 @@ void Application::RefreshConsole(bool force)
     SendMessageW(m_console, LB_RESETCONTENT, 0, 0);
     for (const auto& entry : *history)
     {
-        if (m_consoleErrorsOnly && entry.level != LogLevel::Error)
+        if (m_consoleFilter && entry.level != *m_consoleFilter)
             continue;
         const std::string line = LogPrefix(entry.level) + entry.message;
         const int size = MultiByteToWideChar(CP_UTF8, 0, line.c_str(), -1, nullptr, 0);
@@ -2381,7 +2385,14 @@ bool Application::TestPreviewControls()
     for (LRESULT index = 0; index < errors; ++index)
         if (SendMessageW(m_console, LB_GETITEMDATA, index, 0) != static_cast<LRESULT>(LogLevel::Error))
             return false;
-    send(ToggleConsoleErrors);
+    send(ToggleConsoleWarnings);
+    const auto warnings = SendMessageW(m_console, LB_GETCOUNT, 0, 0);
+    if (warnings == 0 || warnings >= count)
+        return false;
+    for (LRESULT index = 0; index < warnings; ++index)
+        if (SendMessageW(m_console, LB_GETITEMDATA, index, 0) != static_cast<LRESULT>(LogLevel::Warning))
+            return false;
+    send(ToggleConsoleWarnings);
     if (SendMessageW(m_console, LB_GETCOUNT, 0, 0) != count)
         return false;
 
@@ -2579,10 +2590,18 @@ void Application::HandleCommand(UINT command)
         RefreshConsole();
         return;
     case ToggleConsoleErrors:
-        m_consoleErrorsOnly = !m_consoleErrorsOnly;
-        SetDlgItemTextW(m_window, ToggleConsoleErrors, m_consoleErrorsOnly ? L"Show all" : L"Errors only");
+    case ToggleConsoleWarnings:
+    {
+        const auto level = command == ToggleConsoleErrors ? LogLevel::Error : LogLevel::Warning;
+        if (m_consoleFilter == level)
+            m_consoleFilter.reset();
+        else
+            m_consoleFilter = level;
+        SetDlgItemTextW(m_window, ToggleConsoleErrors, m_consoleFilter == LogLevel::Error ? L"Show all" : L"Errors only");
+        SetDlgItemTextW(m_window, ToggleConsoleWarnings, m_consoleFilter == LogLevel::Warning ? L"Show all" : L"Warnings");
         RefreshConsole(true);
         return;
+    }
     case CopyConsoleText:
         CopyConsole();
         return;

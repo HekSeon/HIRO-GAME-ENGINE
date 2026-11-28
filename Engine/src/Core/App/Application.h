@@ -12,6 +12,7 @@ class ManagedGame;
 namespace Hiro
 {
 class NativePlayerModule;
+enum class LogLevel;
 class Application
 {
 public:
@@ -189,7 +190,7 @@ private:
     std::vector<std::filesystem::path> m_visibleAssets;
     std::vector<std::filesystem::path> m_visibleFolders;
     std::uint64_t m_logRevision = 0;
-    bool m_consoleErrorsOnly = false;
+    std::optional<LogLevel> m_consoleFilter;
     std::array<HWND, 4> m_inspectorSliders{};
     std::array<HWND, 4> m_inspectorLabels{};
     std::array<HWND, 4> m_inspectorNumbers{};
