@@ -461,7 +461,8 @@ void Application::LayoutEditor()
             if (x >= SceneWidth + ViewportWidth)
             {
                 x += inspectorLeft - SceneWidth - ViewportWidth;
-                if (child == m_removeScript || std::ranges::find(m_keyCaptureButtons, child) != m_keyCaptureButtons.end() ||
+                if (child == m_removeScript || child == m_renameButton ||
+                    std::ranges::find(m_keyCaptureButtons, child) != m_keyCaptureButtons.end() ||
                     std::ranges::find(m_inspectorNumbers, child) != m_inspectorNumbers.end())
                     x += m_inspectorWidth - InspectorWidth;
                 else if (std::ranges::find(m_playerFieldLabels, child) == m_playerFieldLabels.end())
@@ -1800,9 +1801,9 @@ bool Application::CreateScenePanels()
     m_sceneList = create(L"LISTBOX", nullptr, WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
         10, panelTop + 52, SceneWidth - 20, 130, SceneList);
     m_nameField = create(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL,
-        10, panelTop + 190, SceneWidth - 20, 23);
-    m_renameButton = create(L"BUTTON", L"Rename Mesh", BS_OWNERDRAW,
-        10, panelTop + 219, SceneWidth - 20, 25, RenameMesh);
+        inspectorLeft, panelTop + 26, InspectorWidth - 86, 23);
+    m_renameButton = create(L"BUTTON", L"Rename", BS_OWNERDRAW,
+        inspectorLeft + InspectorWidth - 80, panelTop + 26, 60, 23, RenameMesh);
     const HWND inspectorTitle = create(L"STATIC", L"Inspector", SS_LEFT,
         inspectorLeft, panelTop, InspectorWidth - 20, 23);
     m_inspectorTitle = create(L"STATIC", L"Background tint", SS_LEFT,
@@ -1829,6 +1830,7 @@ bool Application::CreateScenePanels()
         return false;
     }
     SendMessageW(m_nameField, EM_SETLIMITTEXT, MaxMeshNameLength, 0);
+    SendMessageW(m_nameField, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Object name"));
     constexpr std::array labels{L"Speed %", L"Jump %", L"Move left", L"Move right", L"Jump key"};
     for (size_t index = 0; index < labels.size(); ++index)
     {
@@ -1921,6 +1923,7 @@ void Application::SyncSceneListSelection()
 void Application::ShowInspectorSelection()
 {
     SetKeyCapture(-1);
+    ShowWindow(m_inspectorTitle, m_sceneSelection == 0 ? SW_SHOW : SW_HIDE);
     ShowWindow(m_nameField, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     ShowWindow(m_renameButton, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     if (m_sceneSelection != 0)
@@ -1990,8 +1993,6 @@ void Application::ShowInspectorSelection()
         (m_sceneSelection != 0 && m_extraMeshes.size() < MaxSceneMeshes - 1 ? MF_ENABLED : MF_GRAYED));
     EnableMenuItem(m_editMenu, RemoveTriangle, MF_BYCOMMAND |
         (m_sceneSelection > 1 ? MF_ENABLED : MF_GRAYED));
-    SetWindowTextW(m_inspectorTitle, m_sceneSelection == 0 ? L"Background tint" :
-        SelectedMesh().shape == MeshShape::Quad ? L"Quad transform" : L"Triangle transform");
     SetWindowTextW(m_inspectorReset, m_sceneSelection != 0 ? L"Reset Transform" : L"Reset Tint");
 
     // Both properties reuse the controls, but retain separate values in project state.
@@ -2437,6 +2438,26 @@ void Application::StartReloadedPreview()
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (message.message == WM_KEYDOWN && m_sceneSelection != 0 && m_playback == Playback::Stopped)
+    {
+        if (message.hwnd == m_sceneList && message.wParam == VK_F2)
+        {
+            SetFocus(m_nameField);
+            SendMessageW(m_nameField, EM_SETSEL, 0, -1);
+            return true;
+        }
+        if (message.hwnd == m_nameField && message.wParam == VK_RETURN)
+        {
+            HandleCommand(RenameMesh);
+            return true;
+        }
+        if (message.hwnd == m_nameField && message.wParam == VK_ESCAPE)
+        {
+            SetWindowTextW(m_nameField, SelectedMesh().name.c_str());
+            SetFocus(m_sceneList);
+            return true;
+        }
+    }
     if (m_draggedPlayerScript >= 0 && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
     {
         ReleaseCapture();
@@ -2964,7 +2985,7 @@ void Application::HandleCommand(UINT command)
     }
     case RenameMesh:
     {
-        if (m_sceneSelection == 0)
+        if (m_sceneSelection == 0 || m_playback != Playback::Stopped)
             return;
         wchar_t buffer[MaxMeshNameLength + 1]{};
         GetWindowTextW(m_nameField, buffer, static_cast<int>(std::size(buffer)));
@@ -3074,6 +3095,8 @@ void Application::HandleCommand(UINT command)
 
 void Application::UpdateTransport() const
 {
+    EnableWindow(m_nameField, m_playback == Playback::Stopped);
+    EnableWindow(m_renameButton, m_playback == Playback::Stopped);
     for (const HWND number : m_inspectorNumbers)
         if (number)
             EnableWindow(number, m_playback == Playback::Stopped);

@@ -1,4 +1,4 @@
-# Hiro v0.7.10
+# Hiro v0.8.0
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -11,6 +11,7 @@ Hiro is a Windows game engine prototype with a scene editor, DirectX 11, DirectX
 
 Use the editor's **Window** menu to focus the Scene, Assets or Console panel.
 Use **Search scene** to filter objects by name. Clear the query to show the full scene list.
+Edit the object name at the top of the Inspector and press **Enter** or **Rename**. **F2** in Scene focuses the name, and **Esc** discards an unsubmitted edit.
 Use **Window → Viewport Grid** to toggle the world grid while editing. Play and Pause hide the grid.
 Select a mesh and drag its orange or green viewport handle to move it along one axis. Ctrl+Z undoes the drag.
 Use **Window → Snap to Grid**, or hold **Ctrl** while dragging, to align moved axes to the viewport grid.
