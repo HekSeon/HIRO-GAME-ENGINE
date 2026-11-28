@@ -150,6 +150,8 @@ void DrawConsoleLine(const DRAWITEMSTRUCT& item)
 
 Application::~Application()
 {
+    if (m_previewBuild)
+        CloseHandle(m_previewBuild->process);
     if (m_shortcuts)
         DestroyAcceleratorTable(m_shortcuts);
     m_renderer.reset();
@@ -317,6 +319,10 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         EditorWidth - 335, 12, 320, 22, m_window, nullptr, instance, nullptr);
     m_buildStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
         EditorWidth - 335, 22, 320, 17, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(BuildStatusId)), instance, nullptr);
+    INITCOMMONCONTROLSEX progressControls{sizeof(progressControls), ICC_PROGRESS_CLASS};
+    if (InitCommonControlsEx(&progressControls))
+        m_buildProgress = CreateWindowExW(0, PROGRESS_CLASSW, nullptr, WS_CHILD | PBS_MARQUEE,
+            0, 0, 0, 0, m_window, nullptr, instance, nullptr);
     const HWND logo = CreateWindowExW(0, L"STATIC", L"HE", WS_CHILD | WS_VISIBLE | SS_CENTER,
         8, 12, 32, 22, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(LogoId)), instance, nullptr);
     if (!m_play || !m_pause || !m_stop || !m_previewStatus || !m_buildStatus || !logo)
@@ -374,7 +380,7 @@ void Application::CaptureLayout()
     for (HWND child = GetWindow(m_window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
     {
         if (child == m_viewport || child == m_play || child == m_pause || child == m_stop ||
-            child == m_previewStatus || child == m_buildStatus ||
+            child == m_previewStatus || child == m_buildStatus || child == m_buildProgress ||
             std::ranges::find(m_viewportToolbar, child) != m_viewportToolbar.end())
             continue;
         RECT original{};
@@ -457,6 +463,12 @@ void Application::LayoutEditor()
     const int statusWidth = (std::max)(0, clientWidth - 15 - statusLeft);
     SetWindowPos(m_previewStatus, nullptr, statusLeft, 3, statusWidth, 18, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_buildStatus, nullptr, statusLeft, 22, statusWidth, 17, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_buildProgress)
+    {
+        const int progressWidth = (std::min)(statusWidth, 160);
+        SetWindowPos(m_buildProgress, nullptr, clientWidth - 15 - progressWidth, 38, progressWidth, 4,
+            SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     SetWindowPos(m_viewportToolbar[0], nullptr, sceneWidth + 8, ToolbarHeight + 6, 72, 20,
         SWP_NOZORDER | SWP_NOACTIVATE);
     for (std::size_t index = 1; index < m_viewportToolbar.size(); ++index)
@@ -704,6 +716,8 @@ void ReportBuildDiagnostics(const std::filesystem::path& path)
     }
 }
 
+constexpr UINT_PTR PreviewBuildTimer = 1;
+
 HRESULT CALLBACK BuildProgress(HWND window, UINT notification, WPARAM button, LPARAM, LONG_PTR data)
 {
     const auto process = reinterpret_cast<HANDLE>(data);
@@ -720,6 +734,12 @@ HRESULT CALLBACK BuildProgress(HWND window, UINT notification, WPARAM button, LP
 void Application::ShowBuildState(BuildState state)
 {
     m_buildState = state;
+    if (m_buildProgress)
+    {
+        const bool showProgress = state == BuildState::Building && m_previewBuild.has_value();
+        ShowWindow(m_buildProgress, showProgress ? SW_SHOWNA : SW_HIDE);
+        SendMessageW(m_buildProgress, PBM_SETMARQUEE, showProgress, 30);
+    }
     switch (state)
     {
     case BuildState::Idle: SetWindowTextW(m_buildStatus, L""); break;
@@ -769,6 +789,22 @@ bool Application::PrepareEditorPlay(std::filesystem::path* standaloneBinaries)
         return false;
     }
     CloseHandle(process.hThread);
+    const PreviewBuild build{process.hProcess, output,
+        stampError ? std::nullopt : std::optional{priorBuild}, Clock::now()};
+    if (!standaloneBinaries)
+    {
+        if (!SetTimer(m_window, PreviewBuildTimer, 40, nullptr))
+        {
+            LogWin32Error("Start preview build timer", GetLastError());
+            CloseHandle(build.process);
+            ShowBuildState(BuildState::Failed);
+            return false;
+        }
+        // Play resumes from the window message loop after the compiler exits.
+        m_previewBuild = build;
+        UpdateTransport();
+        return false;
+    }
     if (WaitForSingleObject(process.hProcess, 180) == WAIT_TIMEOUT)
     {
         ShowBuildState(BuildState::Building);
@@ -783,18 +819,48 @@ bool Application::PrepareEditorPlay(std::filesystem::path* standaloneBinaries)
         dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(process.hProcess);
         TaskDialogIndirect(&dialog, nullptr, nullptr, nullptr);
     }
+    return FinishPreviewBuild(build, standaloneBinaries);
+}
+
+void Application::PollPreviewBuild()
+{
+    if (!m_previewBuild)
+        return;
+    if (WaitForSingleObject(m_previewBuild->process, 0) == WAIT_TIMEOUT)
+    {
+        if (m_buildState != BuildState::Building &&
+            Clock::now() - m_previewBuild->started >= std::chrono::milliseconds(180))
+            ShowBuildState(BuildState::Building);
+        return;
+    }
+    KillTimer(m_window, PreviewBuildTimer);
+    auto build = std::move(*m_previewBuild);
+    m_previewBuild.reset();
+    const bool succeeded = FinishPreviewBuild(build, nullptr);
+    UpdateTransport();
+    if (succeeded)
+        StartReloadedPreview();
+}
+
+bool Application::FinishPreviewBuild(const PreviewBuild& build, std::filesystem::path* standaloneBinaries)
+{
+    const auto& output = build.output;
+    const auto stamp = output / L"source.sha256";
     DWORD result = STILL_ACTIVE;
-    GetExitCodeProcess(process.hProcess, &result);
-    CloseHandle(process.hProcess);
+    GetExitCodeProcess(build.process, &result);
+    CloseHandle(build.process);
     if (result != 0)
     {
         ShowBuildState(BuildState::Failed);
         const auto log = output / L"build.log";
-        LogError("Gameplay build failed. Preview was not started.");
+        const auto path = log.u8string();
+        LogError(std::format("Gameplay build failed. Build log: {}",
+            reinterpret_cast<const char*>(path.c_str())).c_str());
         ReportBuildDiagnostics(log);
-        RefreshConsole();
-        const auto message = std::format(L"Preview build failed. See the build log:\n{}", log.native());
-        MessageBoxW(m_window, message.c_str(), L"Hiro", MB_OK | MB_ICONERROR);
+        m_consoleFilter.reset();
+        SetDlgItemTextW(m_window, ToggleConsoleErrors, L"Errors only");
+        SetDlgItemTextW(m_window, ToggleConsoleWarnings, L"Warnings");
+        RefreshConsole(true);
         return false;
     }
     const auto readFingerprint = [](const std::filesystem::path& path)
@@ -808,7 +874,7 @@ bool Application::PrepareEditorPlay(std::filesystem::path* standaloneBinaries)
     const auto executable = CurrentExecutable();
     std::error_code currentStampError;
     const auto currentBuild = std::filesystem::last_write_time(stamp, currentStampError);
-    const auto success = !stampError && !currentStampError && priorBuild == currentBuild ?
+    const auto success = !currentStampError && build.priorStamp == currentBuild ?
         BuildState::Cached : BuildState::Succeeded;
     if (success == BuildState::Succeeded)
         ReportBuildDiagnostics(output / L"build.log");
@@ -2505,6 +2571,9 @@ bool Application::TestPreviewControls()
 
 void Application::HandleCommand(UINT command)
 {
+    if (m_previewBuild && (command == Play || command == Open || command == NewProject ||
+        command == SaveProjectAs || command == RunProject || command == ExportProject))
+        return;
     switch (command)
     {
     case RefreshAssetList:
@@ -2915,7 +2984,7 @@ void Application::UpdateTransport() const
         EnableWindow(m_removeScript, m_playback == Playback::Stopped &&
             (playerSelected ? !m_playerScriptRemoved : m_goalScript != GoalScript::None));
     }
-    EnableWindow(m_play, m_playback != Playback::Playing);
+    EnableWindow(m_play, !m_previewBuild && m_playback != Playback::Playing);
     EnableWindow(m_pause, m_playback == Playback::Playing);
     EnableWindow(m_stop, m_playback != Playback::Stopped);
 }
@@ -2923,6 +2992,11 @@ void Application::UpdateTransport() const
 LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
     const auto app = reinterpret_cast<Application*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (app && message == WM_TIMER && wParam == PreviewBuildTimer)
+    {
+        app->PollPreviewBuild();
+        return 0;
+    }
     if (app && app->HandlePlayerScriptDrag(message, lParam))
         return 0;
     if (app && (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_MOUSEMOVE ||

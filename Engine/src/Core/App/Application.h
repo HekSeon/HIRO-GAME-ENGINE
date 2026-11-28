@@ -77,6 +77,15 @@ private:
     bool SaveCurrentProject();
     void RunSavedProject();
     bool PrepareEditorPlay(std::filesystem::path* standaloneBinaries = nullptr);
+    struct PreviewBuild
+    {
+        HANDLE process;
+        std::filesystem::path output;
+        std::optional<std::filesystem::file_time_type> priorStamp;
+        Clock::time_point started;
+    };
+    bool FinishPreviewBuild(const PreviewBuild& build, std::filesystem::path* standaloneBinaries);
+    void PollPreviewBuild();
     enum class BuildState { Idle, Building, Cached, Succeeded, Failed };
     void ShowBuildState(BuildState state);
     bool ZoomViewportAt(POINT screenPoint, int wheelDelta);
@@ -136,9 +145,11 @@ private:
     HWND m_stop = nullptr;
     HWND m_previewStatus = nullptr;
     HWND m_buildStatus = nullptr;
+    HWND m_buildProgress = nullptr;
     bool m_showViewportGrid = true;
     bool m_snapToViewportGrid = false;
     BuildState m_buildState = BuildState::Idle;
+    std::optional<PreviewBuild> m_previewBuild;
     bool m_goalResultShown = false;
     HWND m_console = nullptr;
     HWND m_consoleLabel = nullptr;
