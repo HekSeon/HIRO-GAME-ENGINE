@@ -1,4 +1,4 @@
-# Hiro v0.8.10
+# Hiro v0.9.0
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -57,7 +57,7 @@ From the installation folder:
 ```powershell
 .\HIROEngine.exe --project Projects/ObstacleCourse.hiro
 .\HIROEngine.exe --editor --project Projects/ObstacleCourse.hiro
-.\HIROEngine.exe --editor --project Projects/SamplePlatformer/Sample.hiro
+.\HIROEngine.exe --editor --project Projects/SamplePlatformer/MixedPlatformer.hiro
 ```
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.
@@ -69,6 +69,7 @@ After editing gameplay code in the Hiro source workspace, press **Play**. Hiro s
 Press **F6** to run the saved project in a separate window with the latest gameplay build.
 
 Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass it to `HIROEngine.exe --project`. Use **A/D** or **Left/Right** to move, **Space**, **W** or **Up** to jump, and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
+Open `SamplePlatformer/MixedPlatformer.hiro` to see C++ Player movement and the C# Goal behavior in the same scene. Both variants share the same Assets folder.
 
 While stopped, drag **Player.cs** or **Player.cpp** from Assets onto the Player row in Scene or into its Inspector. The Inspector shows the assigned script, speed and jump height as percentages, and separate move-left, move-right and jump bindings. Enter letters, digits, arrow names, Space, or **Auto** for the default keys. **R** is reserved for restart. Save the project to keep the assignment and values. The bundled scripts are compiled when Hiro builds. A build with C# disabled uses the native controller.
 

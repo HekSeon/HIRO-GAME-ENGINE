@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 set(CMAKE_SYSTEM_VERSION "10.0.26100.0" CACHE STRING "Windows SDK version")
-project(HIROEngine VERSION 0.8.10 LANGUAGES CXX)
+project(HIROEngine VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -85,7 +85,7 @@ install(TARGETS ${PROJECT_NAME} HiroNativePlayer RUNTIME DESTINATION . LIBRARY D
 install(DIRECTORY Engine/include/ DESTINATION include)
 install(FILES LICENSE README.md DESTINATION .)
 install(FILES Game/ObstacleCourse.hiro DESTINATION Projects)
-install(FILES SamplePlatformer/Sample.hiro DESTINATION Projects/SamplePlatformer)
+install(FILES SamplePlatformer/MixedPlatformer.hiro SamplePlatformer/Sample.hiro DESTINATION Projects/SamplePlatformer)
 # Keep the example self-contained without packaging unrelated local Assets.
 install(FILES
     SamplePlatformer/Assets/Player.cpp SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cs
@@ -101,7 +101,7 @@ if(HIRO_ENABLE_CSHARP)
 endif()
 
 if(BUILD_TESTING)
-    set(sample_project "${CMAKE_CURRENT_SOURCE_DIR}/SamplePlatformer/Sample.hiro")
+    set(sample_project "${CMAKE_CURRENT_SOURCE_DIR}/SamplePlatformer/MixedPlatformer.hiro")
     add_test(NAME GameplaySmoke COMMAND ${PROJECT_NAME} --script-smoke-test
         --project "${sample_project}")
     set(render_backends dx11 dx12 opengl)
