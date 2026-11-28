@@ -58,6 +58,9 @@ private:
     void OpenAsset(int index);
     void OpenAssetFolder(const std::filesystem::path& fragment);
     bool IsPlayerDropTarget(POINT point) const;
+    struct AssetScript { bool goal; bool managed; };
+    std::optional<AssetScript> BindableAssetScript(int index) const;
+    void AssignAssetScript(AssetScript script);
     size_t MeshAtViewportPoint(POINT cursor) const;
     void ShowScriptDropHint(bool valid);
     bool HandlePlayerScriptDrag(UINT message, LPARAM lParam);
@@ -202,7 +205,7 @@ private:
     std::array<HWND, 5> m_playerFields{};
     std::array<HWND, 3> m_keyCaptureButtons{};
     int m_keyCapture = -1;
-    int m_draggedPlayerScript = -1;
+    std::optional<AssetScript> m_draggedPlayerScript;
     size_t m_sceneSelection = 0;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;

@@ -1,4 +1,4 @@
-# Hiro v0.9.1
+# Hiro v0.9.2
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -31,6 +31,7 @@ C++ source and headers use amber **C++** icons. C# sources use purple **C#** ico
 Double-click a source file or choose **Open Script** to edit it in Windows. Hiro uses Notepad when the file has no working edit action.
 Use **New Folder** from the Assets context menu to make and open a subfolder.
 Drop a Player or Goal script onto its mesh in the viewport, its Scene row, or its selected Inspector. The toolbar shows when you can release the script. **Escape** cancels the drag.
+Select a Player or Goal script in Assets and press **Shift+F10** or right-click, then choose **Assign to Player** or **Assign to Goal**.
 While editing, **Ctrl+Z** and **Ctrl+Y** undo and redo script assignments and removals.
 Select an Assets folder and press **F2** or choose **Rename Folder** to edit its name in place.
 Drag the vertical divider lines to resize the Scene, Inspector, Assets and Console panels.

@@ -98,7 +98,8 @@ enum Command : UINT
     PlayerRightField, PlayerJumpKeyField, RemoveScript, CaptureLeftKey, CaptureRightKey, CaptureJumpKey,
     ToggleViewportGrid, ToggleViewportSnap, ResetViewportCamera, FrameSelected, ToggleAssetsList,
     InspectorNumberX, InspectorNumberY, InspectorNumberScale, InspectorNumberRotation, SceneSearch,
-    ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground, OpenSceneAddMenu, OpenAssetScript
+    ToggleConsoleWarnings, RenameAssetFolderCommand, ToggleGameBackground, OpenSceneAddMenu, OpenAssetScript,
+    AssignSelectedAssetScript
 };
 
 struct TintPreset { const wchar_t* name; COLORREF color; };
@@ -1423,11 +1424,55 @@ size_t Application::MeshAtViewportPoint(POINT cursor) const
     return selected;
 }
 
+std::optional<Application::AssetScript> Application::BindableAssetScript(int index) const
+{
+    if (!IsPlatformer() || m_playback != Playback::Stopped || m_previewBuild || !m_assetFolder.empty() ||
+        index < 0 || static_cast<size_t>(index) >= m_visibleAssets.size())
+        return std::nullopt;
+    const auto& file = m_visibleAssets[index];
+    const DWORD attributes = GetFileAttributesW((AssetDirectory() / file).c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+        return std::nullopt;
+    if (file == L"Player.cpp")
+        return AssetScript{false, false};
+    if (m_goalMesh >= 0 && file == L"Goal.cpp")
+        return AssetScript{true, false};
+#ifdef HIRO_ENABLE_CSHARP
+    if (file == L"Player.cs")
+        return AssetScript{false, true};
+    if (m_goalMesh >= 0 && file == L"Goal.cs")
+        return AssetScript{true, true};
+#endif
+    return std::nullopt;
+}
+
+void Application::AssignAssetScript(AssetScript script)
+{
+    const auto previous = CurrentSceneEdit();
+    if (script.goal)
+    {
+        m_goalScript = script.managed ? GoalScript::Managed : GoalScript::Native;
+        m_sceneSelection = static_cast<size_t>(m_goalMesh) + 1;
+    }
+    else
+    {
+        m_managedPlayer = script.managed;
+        m_playerScriptRemoved = false;
+        m_sceneSelection = m_playerMesh + 1;
+    }
+    SyncSceneListSelection();
+    ShowInspectorSelection();
+    UpdateProjectControls();
+    RecordSceneEdit(previous);
+    LogInfo(script.goal ? (script.managed ? "Assigned Goal.cs." : "Assigned Goal.cpp.") :
+        (script.managed ? "Assigned Player.cs to the player." : "Assigned Player.cpp to the player."));
+}
+
 bool Application::IsPlayerDropTarget(POINT point) const
 {
     if (m_playback != Playback::Stopped || !IsPlatformer())
         return false;
-    const bool goal = m_draggedPlayerScript >= 2;
+    const bool goal = m_draggedPlayerScript->goal;
     if (goal && m_goalMesh < 0)
         return false;
     const size_t target = goal ? static_cast<size_t>(m_goalMesh) + 1 : m_playerMesh + 1;
@@ -1460,19 +1505,18 @@ bool Application::IsPlayerDropTarget(POINT point) const
 
 void Application::ShowScriptDropHint(bool valid)
 {
-    const bool goal = m_draggedPlayerScript >= 2;
-    SetWindowTextW(m_previewStatus, m_draggedPlayerScript < 0 ? EditorVersion :
-        goal ? (valid ? L"Release to assign to Goal" : L"Drag to Goal") :
+    SetWindowTextW(m_previewStatus, !m_draggedPlayerScript ? EditorVersion :
+        m_draggedPlayerScript->goal ? (valid ? L"Release to assign to Goal" : L"Drag to Goal") :
         (valid ? L"Release to assign to Player" : L"Drag to Player"));
 }
 
 bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
 {
-    if (m_draggedPlayerScript < 0)
+    if (!m_draggedPlayerScript)
         return false;
     if (message == WM_CAPTURECHANGED)
     {
-        m_draggedPlayerScript = -1;
+        m_draggedPlayerScript.reset();
         ShowScriptDropHint(false);
         return false;
     }
@@ -1489,32 +1533,12 @@ bool Application::HandlePlayerScriptDrag(UINT message, LPARAM lParam)
         return true;
     }
 
-    const bool goal = m_draggedPlayerScript >= 2;
-    const bool managed = m_draggedPlayerScript % 2 == 1;
-    m_draggedPlayerScript = -1;
+    const auto script = *m_draggedPlayerScript;
+    m_draggedPlayerScript.reset();
     ShowScriptDropHint(false);
     ReleaseCapture();
     if (valid)
-    {
-        const auto previous = CurrentSceneEdit();
-        if (goal)
-        {
-            m_goalScript = managed ? GoalScript::Managed : GoalScript::Native;
-            m_sceneSelection = static_cast<size_t>(m_goalMesh) + 1;
-        }
-        else
-        {
-            m_managedPlayer = managed;
-            m_playerScriptRemoved = false;
-            m_sceneSelection = m_playerMesh + 1;
-        }
-        SyncSceneListSelection();
-        ShowInspectorSelection();
-        UpdateProjectControls();
-        RecordSceneEdit(previous);
-        LogInfo(goal ? (managed ? "Assigned Goal.cs." : "Assigned Goal.cpp.") :
-            (managed ? "Assigned Player.cs to the player." : "Assigned Player.cpp to the player."));
-    }
+        AssignAssetScript(script);
     return true;
 }
 
@@ -1543,6 +1567,8 @@ void Application::ShowAssetMenu(POINT point)
     else if (selected >= 0 && static_cast<size_t>(selected) < m_visibleAssets.size() &&
         AssetFileIcon(m_visibleAssets[selected]) != 1)
         AppendMenuW(menu, MF_STRING, OpenAssetScript, L"Open Script");
+    if (const auto script = BindableAssetScript(selected))
+        AppendMenuW(menu, MF_STRING, AssignSelectedAssetScript, script->goal ? L"Assign to Goal" : L"Assign to Player");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, RefreshAssetList, L"Refresh");
     AppendMenuW(menu, MF_STRING, ToggleAssetsList, m_assetsListView ? L"Show Asset Cards" : L"Show Asset List");
@@ -2623,7 +2649,7 @@ bool Application::TranslateShortcut(MSG& message)
             return true;
         }
     }
-    if (m_draggedPlayerScript >= 0 && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
+    if (m_draggedPlayerScript && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE)
     {
         ReleaseCapture();
         return true;
@@ -2870,6 +2896,10 @@ void Application::HandleCommand(UINT command)
     {
     case OpenAssetScript:
         OpenAsset(ListView_GetNextItem(m_assets, -1, LVNI_SELECTED));
+        return;
+    case AssignSelectedAssetScript:
+        if (const auto script = BindableAssetScript(ListView_GetNextItem(m_assets, -1, LVNI_SELECTED)))
+            AssignAssetScript(*script);
         return;
     case OpenSceneAddMenu:
     {
@@ -3484,30 +3514,16 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
             app->OpenAsset(reinterpret_cast<const NMITEMACTIVATE*>(lParam)->iItem);
             return 0;
         }
-        if (notification->hwndFrom == app->m_assets && notification->code == LVN_BEGINDRAG &&
-            app->IsPlatformer() && app->m_playback == Playback::Stopped && !app->m_previewBuild && app->m_assetFolder.empty())
+        if (notification->hwndFrom == app->m_assets && notification->code == LVN_BEGINDRAG)
         {
             const int index = reinterpret_cast<const NMLISTVIEW*>(lParam)->iItem;
-            if (index >= 0 && static_cast<size_t>(index) < app->m_visibleAssets.size())
+            app->m_draggedPlayerScript = app->BindableAssetScript(index);
+            if (app->m_draggedPlayerScript)
             {
-                const auto& file = app->m_visibleAssets[index];
-                if (file == L"Player.cpp")
-                    app->m_draggedPlayerScript = 0;
-                else if (file == L"Goal.cpp")
-                    app->m_draggedPlayerScript = 2;
-#ifdef HIRO_ENABLE_CSHARP
-                else if (file == L"Player.cs")
-                    app->m_draggedPlayerScript = 1;
-                else if (file == L"Goal.cs")
-                    app->m_draggedPlayerScript = 3;
-#endif
-                if (app->m_draggedPlayerScript >= 0)
-                {
-                    SetCapture(window);
-                    if (GetCapture() != window)
-                        app->m_draggedPlayerScript = -1;
-                    app->ShowScriptDropHint(false);
-                }
+                SetCapture(window);
+                if (GetCapture() != window)
+                    app->m_draggedPlayerScript.reset();
+                app->ShowScriptDropHint(false);
             }
             return 0;
         }
