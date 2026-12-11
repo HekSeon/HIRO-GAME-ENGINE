@@ -12,6 +12,21 @@ namespace Hiro
 {
 bool IsComponentScript(std::string_view file)
 {
+    if (file.size() > 240)
+        return false;
+    // Relative project paths may contain folders, but the script stem names a C++ or C# symbol.
+    for (auto slash = file.find('/'); slash != file.npos; slash = file.find('/'))
+    {
+        const auto folder = file.substr(0, slash);
+        if (folder.empty() || folder == "." || folder == ".." ||
+            !std::ranges::all_of(folder, [](char c)
+            {
+                return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    (c >= '0' && c <= '9') || c == '_' || c == '-' || c == ' ';
+            }))
+            return false;
+        file.remove_prefix(slash + 1);
+    }
     const auto extension = file.rfind('.');
     if (extension == file.npos || file.size() > 68 ||
         (file.substr(extension) != ".cpp" && file.substr(extension) != ".cs"))
@@ -57,7 +72,8 @@ bool ParseComponents(std::string_view text, std::array<int, Size>& values, int m
 
 bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
 {
-    if (path.extension() != L".hiro")
+    const auto extension = path.extension().native();
+    if (_wcsicmp(extension.c_str(), L".hiro") != 0 && _wcsicmp(extension.c_str(), L".hero") != 0)
         return false;
 
     std::ifstream file(path);
@@ -255,14 +271,26 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
             loaded.extraMeshes.size() < MaxSceneMeshes - 1)
         {
             const bool quad = field.starts_with(quadKey);
+            auto coordinates = field.substr(quad ? quadKey.size() : extraKey.size());
+            int heightPercent = 100;
+            if (quad && std::ranges::count(coordinates, ',') == 4)
+            {
+                const auto separator = coordinates.rfind(',');
+                std::array<int, 1> height{};
+                if (!ParseComponents(coordinates.substr(separator + 1), height, 5, 200))
+                    return false;
+                heightPercent = height[0];
+                coordinates = coordinates.substr(0, separator);
+            }
             std::array<int, 4> values{};
-            if (!ParseComponents(field.substr(quad ? quadKey.size() : extraKey.size()), values,
+            if (!ParseComponents(coordinates, values,
                     -MaxMeshRotation, MaxMeshRotation) ||
                 std::abs(values[0]) > MaxPositionPercent || std::abs(values[1]) > MaxPositionPercent ||
                 values[2] < MinMeshScale || values[2] > MaxMeshScale)
                 return false;
             loaded.extraMeshes.push_back({{values[0], values[1]}, values[2], values[3],
                 quad ? MeshShape::Quad : MeshShape::Triangle});
+            loaded.extraMeshes.back().heightPercent = heightPercent;
         }
         else
             return false;
@@ -338,8 +366,13 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << settings.meshPosition[0] << ',' << settings.meshPosition[1]
          << "\nmesh_scale=" << settings.meshScale << "\nmesh_rotation=" << settings.meshRotation << '\n';
     for (const auto& mesh : settings.extraMeshes)
+    {
         file << (mesh.shape == MeshShape::Quad ? "quad=" : "mesh=")
-             << mesh.position[0] << ',' << mesh.position[1] << ',' << mesh.scale << ',' << mesh.rotation << '\n';
+             << mesh.position[0] << ',' << mesh.position[1] << ',' << mesh.scale << ',' << mesh.rotation;
+        if (mesh.shape == MeshShape::Quad && mesh.heightPercent != 100)
+            file << ',' << mesh.heightPercent;
+        file << '\n';
+    }
     file << "mesh_tints=" << settings.meshTint;
     for (const auto& mesh : settings.extraMeshes)
         file << ',' << mesh.tint;
@@ -440,7 +473,8 @@ SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     {
         frame.meshes.push_back({{mesh.position[0] / 100.0f, mesh.position[1] / 100.0f},
             mesh.scale / 100.0f, mesh.rotation * (std::numbers::pi_v<float> / 180.0f), mesh.shape,
-            {GetRValue(mesh.tint) / 255.0f, GetGValue(mesh.tint) / 255.0f, GetBValue(mesh.tint) / 255.0f}});
+            {GetRValue(mesh.tint) / 255.0f, GetGValue(mesh.tint) / 255.0f, GetBValue(mesh.tint) / 255.0f},
+            mesh.heightPercent / 100.0f});
     };
     append(primary);
     for (const auto& mesh : extraMeshes)

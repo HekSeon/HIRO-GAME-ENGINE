@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <commdlg.h>
 #include <shellapi.h>
 
 #include <chrono>
@@ -98,6 +99,40 @@ bool ReadOptions(int count, wchar_t** arguments, LaunchOptions& options)
         }
     }
     return true;
+}
+
+bool ChooseStartupProject(const std::filesystem::path& directory, LaunchOptions& options)
+{
+    std::wstring filename(32768, L'\0');
+    const auto sample = directory / L"Sample.hero";
+    std::error_code error;
+    if (std::filesystem::is_regular_file(sample, error) && sample.native().size() < filename.size())
+        std::ranges::copy(sample.native(), filename.begin());
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.lpstrFilter = L"Hiro Projeleri (*.hiro; *.hero)\0*.hiro;*.hero\0";
+    dialog.lpstrTitle = L"Proje se\u00E7in";
+    dialog.lpstrFile = filename.data();
+    dialog.nMaxFile = static_cast<DWORD>(filename.size());
+    dialog.lpstrInitialDir = directory.c_str();
+    dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+    for (;;)
+    {
+        if (!GetOpenFileNameW(&dialog))
+        {
+            if (const auto error = CommDlgExtendedError())
+                Hiro::LogWin32Error("Open the project picker", error);
+            return false;
+        }
+        options.projectPath = filename.c_str();
+        if (Hiro::LoadProject(options.projectPath, options.project))
+        {
+            options.editor = true;
+            return true;
+        }
+        MessageBoxW(nullptr, L"Ge\u00E7erli bir .hiro veya .hero projesi se\u00E7in.", L"Hiro", MB_OK | MB_ICONERROR);
+        filename.front() = L'\0';
+    }
 }
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -203,7 +238,9 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         {
             for (const auto& [file, value] : scripts[index])
             {
-                const auto name = file.substr(0, file.rfind('.'));
+                const auto separator = file.rfind('/');
+                const auto start = separator == file.npos ? 0 : separator + 1;
+                const auto name = file.substr(start, file.rfind('.') - start);
                 bool started = false;
                 if (file.ends_with(".cpp"))
                     started = nativePlayer.BeginComponent(name, index, value);
@@ -311,11 +348,55 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             std::abs(nativeStep.horizontalOffset - 0.20f) < 0.0001f &&
             std::abs(nativeStep.verticalSpeed - 0.70f) < 0.0001f;
         const bool verticalChanged = std::abs(moved[1] + 0.20f) < 0.0001f;
+        bool groveCompleted = true;
+        if (options.project.amberGrove && options.project.checkpointMesh >= 0 && options.project.goalMesh >= 0)
+        {
+            const auto& project = options.project;
+            const Hiro::MeshSettings playerMesh{project.meshPosition, project.meshScale, project.meshRotation};
+            const auto scene = Hiro::BuildSceneFrame({}, project.backgroundTint, playerMesh, project.extraMeshes);
+            const float startX = scene.meshes[project.playerMesh].meshPosition[0];
+            const float checkpointX = scene.meshes[project.checkpointMesh].meshPosition[0] - startX;
+            const float goalX = scene.meshes[project.goalMesh].meshPosition[0] - startX;
+            std::array<float, 2> position{};
+            float verticalSpeed = 0.0f;
+            bool checkpointReached = false;
+            bool goalReached = false;
+            const auto move = [&](float target, float jump)
+            {
+                constexpr float delta = 1.0f / 120.0f;
+                const float right = position[0] + 0.004f < target ? 1.0f : 0.0f;
+                const auto step = nativePlayer.Update(right, jump, delta, 1.0f, verticalSpeed);
+                const std::array desired{position[0] + step.horizontalOffset,
+                    position[1] + step.verticalSpeed * delta};
+                position = Hiro::ResolveSceneMovement(scene, project.playerMesh, project.obstacleMask, position, desired);
+                verticalSpeed = position[1] == desired[1] ? step.verticalSpeed : 0.0f;
+            };
+            // Walk to the edge, cross to the checkpoint, then jump toward the goal.
+            for (int tick = 0; tick < 28; ++tick)
+                move(0.17f, 0.0f);
+            for (int tick = 0; tick < 150 && !checkpointReached; ++tick)
+            {
+                move(checkpointX, tick == 0 ? 1.65f : 0.0f);
+                checkpointReached = verticalSpeed <= 0.0f &&
+                    Hiro::TouchCheckpoint(scene, project.playerMesh, project.checkpointMesh, position).has_value();
+            }
+            if (checkpointReached)
+                for (int tick = 0; tick < 24; ++tick)
+                    move(checkpointX + 0.15f, 0.0f);
+            for (int tick = 0; tick < 150 && checkpointReached && !goalReached; ++tick)
+            {
+                move(goalX, tick == 0 ? 1.65f : 0.0f);
+                goalReached = Hiro::ReachedSceneGoal(scene, project.playerMesh, project.goalMesh, position);
+            }
+            groveCompleted = checkpointReached && goalReached;
+            if (!groveCompleted)
+                Hiro::LogError("Amber Grove's jump route did not reach the checkpoint and goal.");
+        }
 #ifdef HIRO_ENABLE_CSHARP
         const bool managedChanged = std::abs(first[2] - 0.40f) < 0.0001f && next[2] < first[2];
-        const bool passed = nativeChanged && managedChanged && verticalChanged;
+        const bool passed = nativeChanged && managedChanged && verticalChanged && groveCompleted;
 #else
-        const bool passed = nativeChanged && verticalChanged;
+        const bool passed = nativeChanged && verticalChanged && groveCompleted;
 #endif
         if (!passed)
             Hiro::LogError("Gameplay smoke test did not produce the expected color and movement.");
@@ -513,5 +594,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         return 1;
     }
 
+    if (count == 1)
+    {
+        const auto executable = Hiro::CurrentExecutable();
+        if (!executable)
+            return 1;
+        const auto directory = executable->parent_path() / L"Projects" / L"SamplePlatformer";
+        if (_wcsicmp(executable->filename().c_str(), L"HiroSample.exe") == 0)
+        {
+            options.projectPath = directory / L"Sample.hero";
+            if (!Hiro::LoadProject(options.projectPath, options.project))
+            {
+                MessageBoxW(nullptr, L"Sample.hero a\u00E7\u0131lamad\u0131.", L"Hiro Sample", MB_OK | MB_ICONERROR);
+                return 1;
+            }
+        }
+        else if (!ChooseStartupProject(directory, options))
+            return 0;
+    }
     return RunEngine(instance, showCommand, options);
 }

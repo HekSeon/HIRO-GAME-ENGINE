@@ -12,7 +12,7 @@ namespace Hiro
 {
 inline constexpr int DefaultTintPercent = 100;
 inline constexpr int MaxTintPercent = 200;
-inline constexpr int MaxPositionPercent = 50;
+inline constexpr int MaxPositionPercent = 100;
 inline constexpr int MinMeshScale = 25;
 inline constexpr int DefaultMeshScale = 100;
 inline constexpr int MaxMeshScale = 150;
@@ -28,6 +28,7 @@ struct MeshSettings
     MeshShape shape = MeshShape::Triangle;
     COLORREF tint = RGB(255, 255, 255);
     std::wstring name;
+    int heightPercent = 100;
     bool operator==(const MeshSettings&) const = default;
 };
 

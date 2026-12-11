@@ -25,7 +25,8 @@ if not exist "%HIRO_PREVIEW_NINJA%" (
     set "HIRO_PREVIEW_NINJA="
     for /f "delims=" %%I in ('where.exe ninja.exe') do if not defined HIRO_PREVIEW_NINJA set "HIRO_PREVIEW_NINJA=%%I"
 )
-"%~1" -S "%~2" -B "%~3" -G Ninja "-DCMAKE_MAKE_PROGRAM=%HIRO_PREVIEW_NINJA%" -DCMAKE_BUILD_TYPE=Release "-DHIRO_ENABLE_CSHARP=%~4" "-DHIRO_ENABLE_VULKAN=%~5" "-DHIRO_GAME_ASSETS=%~6"
+rem Probe the compiler with the same configuration as the gameplay libraries.
+"%~1" -S "%~2" -B "%~3" -G Ninja "-DCMAKE_MAKE_PROGRAM=%HIRO_PREVIEW_NINJA%" -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release "-DHIRO_ENABLE_CSHARP=%~4" "-DHIRO_ENABLE_VULKAN=%~5" "-DHIRO_GAME_ASSETS=%~6"
 if errorlevel 1 exit /b %errorlevel%
 if /i "%~4"=="ON" (
     "%~1" --build "%~3" --target HiroNativePlayer HiroManagedGame

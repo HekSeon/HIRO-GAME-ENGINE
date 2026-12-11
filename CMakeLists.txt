@@ -59,7 +59,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     HIRO_VERSION=L"${PROJECT_VERSION}")
 
 # Both Direct3D backends use DXGI for their swap chains.
-target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler opengl32 shell32 comctl32 comdlg32)
+target_link_libraries(${PROJECT_NAME} PRIVATE d3d11 d3d12 dxgi d3dcompiler opengl32 shell32 comctl32 comdlg32 dwmapi)
 if(HIRO_ENABLE_VULKAN)
     find_package(Vulkan REQUIRED)
     find_program(HIRO_GLSLC NAMES glslc HINTS "$ENV{VULKAN_SDK}/Bin" REQUIRED)
@@ -82,10 +82,11 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 set_target_properties(HiroNativePlayer PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
 
 install(TARGETS ${PROJECT_NAME} HiroNativePlayer RUNTIME DESTINATION . LIBRARY DESTINATION .)
+install(PROGRAMS "$<TARGET_FILE:${PROJECT_NAME}>" DESTINATION . RENAME HiroSample.exe)
 install(DIRECTORY Engine/include/ DESTINATION include)
 install(FILES LICENSE README.md DESTINATION .)
-install(FILES Game/ObstacleCourse.hiro DESTINATION Projects)
-install(FILES SamplePlatformer/MixedPlatformer.hiro SamplePlatformer/Sample.hiro DESTINATION Projects/SamplePlatformer)
+install(FILES design/hiro-editor.png DESTINATION design)
+install(FILES SamplePlatformer/MixedPlatformer.hiro DESTINATION Projects/SamplePlatformer RENAME Sample.hero)
 # Keep the example self-contained without packaging unrelated local Assets.
 set(sample_assets
     SamplePlatformer/Assets/Player.cpp SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cs
@@ -95,9 +96,7 @@ install(FILES ${sample_assets} DESTINATION Projects/SamplePlatformer/Assets)
 # Installed editors use this build tree to rebuild gameplay without the original checkout.
 install(FILES CMakeLists.txt DESTINATION GameplaySDK)
 install(DIRECTORY Engine cmake Game DESTINATION GameplaySDK
-    PATTERN "bin" EXCLUDE PATTERN "obj" EXCLUDE)
-install(FILES SamplePlatformer/Sample.hiro SamplePlatformer/MixedPlatformer.hiro
-    DESTINATION GameplaySDK/SamplePlatformer)
+    PATTERN "bin" EXCLUDE PATTERN "obj" EXCLUDE PATTERN "*.hiro" EXCLUDE)
 install(FILES ${sample_assets} DESTINATION GameplaySDK/SamplePlatformer/Assets)
 
 include(CTest)

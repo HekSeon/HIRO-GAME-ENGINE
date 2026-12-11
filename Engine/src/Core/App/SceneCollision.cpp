@@ -17,9 +17,10 @@ MeshBounds GetMeshBounds(const MeshDraw& mesh)
     for (UINT index = range.first; index < range.first + range.count; ++index)
     {
         const auto& p = PreviewVertices[index].position;
+        const float y = p[1] * mesh.verticalAspect;
         const std::array point{
-            (cosine * p[0] - sine * p[1]) * mesh.meshScale + mesh.meshPosition[0],
-            (sine * p[0] + cosine * p[1]) * mesh.meshScale + mesh.meshPosition[1]};
+            (cosine * p[0] - sine * y) * mesh.meshScale + mesh.meshPosition[0],
+            (sine * p[0] + cosine * y) * mesh.meshScale + mesh.meshPosition[1]};
         for (size_t axis = 0; axis < point.size(); ++axis)
         {
             bounds.low[axis] = (std::min)(bounds.low[axis], point[axis]);

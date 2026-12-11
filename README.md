@@ -1,14 +1,28 @@
 # Hiro v1.0.0
 
-Hiro is a Windows 2D game engine and editor. Open the mixed-language platformer to try native C++ movement, a managed C# goal and Play reload in one project.
+Hiro, C++ ve C# betiklerini aynı sahnede çalıştıran bir Windows 2D oyun motoru ve editörüdür.
+
+![Hiro editöründe Amber Grove örnek sahnesi](design/hiro-editor.png)
+
+## Windows paketi
+
+1. `build/Hiro/HIROEngine.exe` dosyasını açın.
+2. **Proje seçin** penceresinden `Projects/SamplePlatformer/Sample.hero` dosyasını seçin. Hiro editörü seçtiğiniz projeyle açılır. Seçici `.hiro` projelerini de kabul eder.
+3. Editörde **Play** düğmesine basın. Örneği doğrudan oyun olarak açmak için aynı klasördeki `HiroSample.exe` dosyasını kullanın.
+
+Örnekte **A/D** veya **Sol/Sağ** ile hareket edin, **Space** ile zıplayın ve **R** ile yeniden başlayın. C++ karakteri hareket ettirir. C# hedefe ulaşıldığında çalışan davranışı sağlar.
+
+Paketin DLL ve proje klasörlerini EXE dosyalarıyla birlikte tutun. Paket Windows x64 ve .NET 10 x64 kullanır. Betikleri editörden yeniden derlemek için Visual Studio C++ araçları, Windows SDK 10.0.26100.0, CMake, Ninja ve .NET 10 SDK gerekir.
+
+Mevcut bir CMake derlemesinden paketi oluşturmak için `cmake --install <derleme-dizini> --prefix build/Hiro` komutunu çalıştırın. Kaynak depodan örneği açmak için aşağıdaki komutu kullanın.
 
 ```powershell
-.\HIROEngine.exe --editor --project Projects/SamplePlatformer/MixedPlatformer.hiro
+.\HIROEngine.exe --editor --project SamplePlatformer/MixedPlatformer.hiro
 ```
 
 The editor supports DirectX 11, DirectX 12, OpenGL and optional Vulkan. Script assignment in this release uses the Player and Goal entry points.
 
-Run `./tests/PlayReload.ps1 -Editor <path-to-HIROEngine.exe>` from an interactive Windows desktop with C# build support to verify Play reload and cache behavior. The test creates its own project copy and captures the running scene.
+Run `./tests/PlayReload.ps1 -Editor <path-to-HIROEngine.exe>` from an interactive Windows desktop with C# build support to verify Play reload and cache behavior. The test creates its own project copy. Pass `-CaptureScreenshot` to save an image of the running scene.
 
 Run `ctest --test-dir <build-directory> --output-on-failure` to verify gameplay and render the sample scene in the editor and standalone player. The graphics tests cover DX11, DX12, OpenGL and Vulkan when configured with `HIRO_ENABLE_VULKAN=ON`.
 
@@ -65,12 +79,11 @@ The installed editor uses its bundled `GameplaySDK` and keeps Play builds in `%L
 
 ## Play the obstacle course
 
-From the installation folder:
+From the source checkout with the engine executable available:
 
 ```powershell
-.\HIROEngine.exe --project Projects/ObstacleCourse.hiro
-.\HIROEngine.exe --editor --project Projects/ObstacleCourse.hiro
-.\HIROEngine.exe --editor --project Projects/SamplePlatformer/MixedPlatformer.hiro
+.\HIROEngine.exe --project Game/ObstacleCourse.hiro
+.\HIROEngine.exe --editor --project Game/ObstacleCourse.hiro
 ```
 
 Use the arrow keys to steer the triangle around the wall and reach the square on the right. Press **R** to restart. In the editor, press **Play** to test in the viewport or **F6** to launch a separate game window. Pass `--dx11` or `--opengl` to override the sample's DirectX 12 setting. The OpenGL backend uses the Windows compatibility context.

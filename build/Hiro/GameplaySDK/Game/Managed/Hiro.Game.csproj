@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <HiroPlayerSource Condition="'$(HiroPlayerSource)' == ''">../../SamplePlatformer/Assets/Player.cs</HiroPlayerSource>
+    <HiroGoalSource Condition="'$(HiroGoalSource)' == ''">../../SamplePlatformer/Assets/Goal.cs</HiroGoalSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(HiroPlayerSource)" Link="SamplePlatformer/Player.cs" />
+    <Compile Include="$(HiroGoalSource)" Link="SamplePlatformer/Goal.cs" />
+    <Compile Include="$(HiroAssetsDirectory)/**/*.cs"
+             Exclude="$(HiroPlayerSource);$(HiroGoalSource)"
+             Link="Assets/%(RecursiveDir)%(Filename)%(Extension)"
+             Condition="'$(HiroAssetsDirectory)' != ''" />
+  </ItemGroup>
+</Project>

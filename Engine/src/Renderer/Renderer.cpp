@@ -10,6 +10,9 @@
 #include "Graphics/D3D11Device.h"
 #include "Graphics/Swapchain/SwapChain.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Hiro
 {
 namespace
@@ -32,6 +35,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
     Microsoft::WRL::ComPtr<ID3D11InputLayout> m_layout;
     D3D11_VIEWPORT m_viewport{};
+    UINT m_vertexCapacity = 0;
     UINT m_width = 0;
     UINT m_height = 0;
 };
@@ -81,29 +85,65 @@ bool D3D11Renderer::Initialize(HWND window)
         {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
         {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(PreviewVertex, color), D3D11_INPUT_PER_VERTEX_DATA, 0}
     };
-    D3D11_BUFFER_DESC buffer{};
-    buffer.ByteWidth = sizeof(PreviewVertices);
-    buffer.Usage = D3D11_USAGE_IMMUTABLE;
-    buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    const D3D11_SUBRESOURCE_DATA initial{PreviewVertices, 0, 0};
     D3D11_BUFFER_DESC transform{};
     transform.ByteWidth = sizeof(float) * 8;
-    transform.Usage = D3D11_USAGE_DEFAULT;
+    transform.Usage = D3D11_USAGE_IMMUTABLE;
     transform.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    constexpr float identity[]{0, 0, 1, 0, 1, 1, 1, 1};
+    const D3D11_SUBRESOURCE_DATA initial{identity, 0, 0};
     return CheckHResult("ID3D11Device::CreateVertexShader", device->CreateVertexShader(
             vertex->GetBufferPointer(), vertex->GetBufferSize(), nullptr, &m_vertexShader)) &&
         CheckHResult("ID3D11Device::CreatePixelShader", device->CreatePixelShader(
             pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr, &m_pixelShader)) &&
         CheckHResult("ID3D11Device::CreateInputLayout", device->CreateInputLayout(
             elements, 2, vertex->GetBufferPointer(), vertex->GetBufferSize(), &m_layout)) &&
-        CheckHResult("ID3D11Device::CreateBuffer (vertices)", device->CreateBuffer(&buffer, &initial, &m_vertices)) &&
-        CheckHResult("ID3D11Device::CreateBuffer (transform)", device->CreateBuffer(&transform, nullptr, &m_transform));
+        CheckHResult("ID3D11Device::CreateBuffer (transform)", device->CreateBuffer(&transform, &initial, &m_transform));
 }
 
 bool D3D11Renderer::Render(const SceneFrame& frame)
 {
     auto* context = m_device.GetDeviceContext();
     auto* target = m_backBufferView.Get();
+    UINT vertexCount = 0;
+    for (const auto& mesh : frame.meshes)
+        vertexCount += GetMeshRange(mesh.shape).count;
+    if (vertexCount > m_vertexCapacity)
+    {
+        const UINT capacity = (std::max)(vertexCount, (std::max)(1024u, m_vertexCapacity * 2));
+        D3D11_BUFFER_DESC buffer{};
+        buffer.ByteWidth = capacity * sizeof(PreviewVertex);
+        buffer.Usage = D3D11_USAGE_DYNAMIC;
+        buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        buffer.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (!CheckHResult("ID3D11Device::CreateBuffer (scene vertices)",
+            m_device.GetDevice()->CreateBuffer(&buffer, nullptr, m_vertices.ReleaseAndGetAddressOf())))
+            return false;
+        m_vertexCapacity = capacity;
+    }
+    if (vertexCount)
+    {
+        // Submit the pixel art and overlays in one ordered batch.
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (!CheckHResult("ID3D11DeviceContext::Map (scene vertices)",
+            context->Map(m_vertices.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+            return false;
+        auto* destination = static_cast<PreviewVertex*>(mapped.pData);
+        for (const auto& mesh : frame.meshes)
+        {
+            const auto range = GetMeshRange(mesh.shape);
+            const float cosine = std::cos(mesh.meshRotation) * mesh.meshScale;
+            const float sine = std::sin(mesh.meshRotation) * mesh.meshScale;
+            for (UINT index = range.first; index < range.first + range.count; ++index)
+            {
+                const auto& vertex = PreviewVertices[index];
+                const float y = vertex.position[1] * mesh.verticalAspect;
+                *destination++ = {{cosine * vertex.position[0] - sine * y + mesh.meshPosition[0],
+                    sine * vertex.position[0] + cosine * y + mesh.meshPosition[1]},
+                    {vertex.color[0] * mesh.tint[0], vertex.color[1] * mesh.tint[1], vertex.color[2] * mesh.tint[2]}};
+            }
+        }
+        context->Unmap(m_vertices.Get(), 0);
+    }
     auto* vertices = m_vertices.Get();
     constexpr UINT stride = sizeof(PreviewVertex);
     constexpr UINT offset = 0;
@@ -118,14 +158,8 @@ bool D3D11Renderer::Render(const SceneFrame& frame)
     context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context->VSSetShader(m_vertexShader.Get(), nullptr, 0);
     context->PSSetShader(m_pixelShader.Get(), nullptr, 0);
-    for (const auto& mesh : frame.meshes)
-    {
-        const float properties[8]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation,
-            mesh.tint[0], mesh.tint[1], mesh.tint[2], mesh.verticalAspect};
-        context->UpdateSubresource(transform, 0, nullptr, properties, 0, 0);
-        const auto range = GetMeshRange(mesh.shape);
-        context->Draw(range.count, range.first);
-    }
+    if (vertexCount)
+        context->Draw(vertexCount, 0);
     return m_swapChain.Present();
 }
 }

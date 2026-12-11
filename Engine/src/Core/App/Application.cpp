@@ -11,6 +11,7 @@
 
 #include <commctrl.h>
 #include <commdlg.h>
+#include <dwmapi.h>
 #include <shellapi.h>
 #include <windowsx.h>
 #include <cmath>
@@ -35,10 +36,7 @@ constexpr int SceneWidth = 222;
 constexpr int InspectorWidth = 300;
 constexpr int EditorWidth = SceneWidth + ViewportWidth + InspectorWidth;
 constexpr int ToolbarHeight = 42;
-constexpr int ViewportToolbarHeight = 28;
-constexpr int ViewportActionLeft = 74;
-constexpr int ViewportActionSpacing = 55;
-constexpr int ViewportActionWidth = 52;
+constexpr int ViewportToolbarHeight = 54;
 constexpr ClearColor EditorViewportColor{0.085f, 0.093f, 0.112f, 1.0f};
 constexpr int TransportButtonWidth = 76;
 constexpr int TransportButtonSpacing = 6;
@@ -80,8 +78,12 @@ constexpr UINT ViewportHeadingId = 205;
 constexpr UINT AssetsHeadingId = 206;
 constexpr UINT ConsoleHeadingId = 207;
 constexpr UINT TransformHeadingId = 208;
-constexpr std::array<const wchar_t*, 4> MenuLabels{L"&File", L"&Edit", L"&Scene", L"&Window"};
+constexpr std::array<const wchar_t*, 4> MenuLabels{L"File", L"Edit", L"Scene", L"Window"};
+constexpr UINT FirstToolbarMenuId = 220;
+constexpr UINT InspectorNumberHeight = 224;
+constexpr UINT OpenViewportZoom = 225;
 constexpr LRESULT PlatformsGroup = -2;
+constexpr LRESULT CameraRow = -3;
 
 std::filesystem::path EditorLayoutPath()
 {
@@ -96,7 +98,9 @@ std::filesystem::path EditorLayoutPath()
     return std::filesystem::path(directory) / L"Hiro" / L"EditorLayout.ini";
 }
 constexpr std::array<const wchar_t*, 3> ColorChannels{L"Red", L"Green", L"Blue"};
-constexpr std::array<const wchar_t*, 4> TransformLabels{L"X", L"Y", L"Scale", L"Rotation"};
+constexpr std::array TransformLabels{L"Position X", L"Position Y", L"Scale", L"Rotation Z", L"Height"};
+constexpr size_t RotationField = 3;
+constexpr size_t HeightField = 4;
 enum Command : UINT
 {
     Play = 100, Pause, Stop, SelectDx11, SelectDx12, Exit, ResetInspector, Save,
@@ -144,12 +148,26 @@ bool AddScriptIcon(HIMAGELIST icons, int size, const wchar_t* label, COLORREF co
         const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
         SetDCBrushColor(canvas, mask);
         FillRect(canvas, &bounds, brush);
-        InflateRect(&bounds, -1, -size / 6);
-        SetDCBrushColor(canvas, color);
-        FillRect(canvas, &bounds, brush);
+        // Folded page silhouette with a language mark that stays legible in list view.
+        const LONG inset = size / 7;
+        const LONG fold = size / 5;
+        const POINT page[]{
+            {inset, 1}, {size - inset - fold, 1}, {size - inset, 1 + fold},
+            {size - inset, size - 2}, {inset, size - 2}
+        };
+        const auto previousPen = SelectObject(canvas, GetStockObject(DC_PEN));
+        const auto previousBrush = SelectObject(canvas, brush);
+        SetDCPenColor(canvas, color);
+        SetDCBrushColor(canvas, RGB(42, 42, 47));
+        Polygon(canvas, page, static_cast<int>(std::size(page)));
+        const POINT corner[]{{page[1].x, page[1].y}, {page[1].x, page[2].y}, page[2]};
+        Polyline(canvas, corner, static_cast<int>(std::size(corner)));
+        SelectObject(canvas, previousBrush);
+        SelectObject(canvas, previousPen);
+        bounds = {inset, fold, size - inset + 1, size - 2};
         SetBkMode(canvas, TRANSPARENT);
-        SetTextColor(canvas, RGB(24, 25, 29));
-        const HFONT font = CreateFontW(size / 2, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        SetTextColor(canvas, color);
+        const HFONT font = CreateFontW(size * 3 / 8, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY, FF_SWISS, L"Segoe UI");
         if (font)
         {
@@ -186,15 +204,21 @@ void DrawEditorButton(const DRAWITEMSTRUCT& item, bool active)
     const bool pressed = active || (item.itemState & ODS_SELECTED) != 0;
     const bool focused = (item.itemState & ODS_FOCUS) != 0;
     const bool highContrast = HighContrastEnabled();
+    const bool toolbarMenu = item.CtlID >= FirstToolbarMenuId && item.CtlID < FirstToolbarMenuId + MenuLabels.size();
+    const bool componentButton = item.CtlID == OpenComponentMenu;
     const COLORREF fill = highContrast ? GetSysColor(active ? COLOR_HIGHLIGHT : COLOR_BTNFACE) :
-        disabled ? RGB(40, 39, 41) : pressed ? RGB(95, 65, 27) : RGB(54, 45, 34);
+        toolbarMenu ? (pressed || focused ? PanelHeader : EditorBackground) :
+        disabled ? RGB(40, 39, 41) : pressed ? RGB(95, 65, 27) :
+        componentButton ? EditorBackground : RGB(54, 45, 34);
     const COLORREF text = highContrast ? GetSysColor(active ? COLOR_HIGHLIGHTTEXT : disabled ? COLOR_GRAYTEXT : COLOR_BTNTEXT) :
+        (toolbarMenu && !focused && !pressed) || componentButton ? EditorText :
         disabled ? RGB(151, 143, 133) : EditorAccent;
     SetDCBrushColor(item.hDC, fill);
     FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     SetDCBrushColor(item.hDC, highContrast ? GetSysColor(COLOR_WINDOWFRAME) :
         disabled ? RGB(72, 69, 70) : RGB(178, 121, 50));
-    FrameRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    if (!toolbarMenu || highContrast)
+        FrameRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 
     RECT bounds = item.rcItem;
     if (item.CtlID == Play || item.CtlID == Pause || item.CtlID == Stop)
@@ -273,12 +297,24 @@ void DrawEditorListRow(const DRAWITEMSTRUCT& item)
 {
     const bool selected = (item.itemState & ODS_SELECTED) != 0;
     const bool highContrast = HighContrastEnabled();
+    const bool sceneRow = item.CtlID == SceneList;
     const auto background = highContrast ? GetSysColor(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW) :
-        selected ? RGB(91, 67, 37) : ConsoleBackground;
+        selected && !sceneRow ? RGB(91, 67, 37) : ConsoleBackground;
     SetDCBrushColor(item.hDC, background);
     FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     if (item.itemID == static_cast<UINT>(-1))
         return;
+    if (sceneRow && selected && !highContrast)
+    {
+        const auto previousPen = SelectObject(item.hDC, GetStockObject(DC_PEN));
+        const auto previousBrush = SelectObject(item.hDC, GetStockObject(DC_BRUSH));
+        SetDCPenColor(item.hDC, RGB(145, 101, 47));
+        SetDCBrushColor(item.hDC, RGB(91, 67, 37));
+        const auto& row = item.rcItem;
+        RoundRect(item.hDC, row.left + 2, row.top + 1, row.right - 2, row.bottom - 1, 6, 6);
+        SelectObject(item.hDC, previousPen);
+        SelectObject(item.hDC, previousBrush);
+    }
     const auto length = SendMessageW(item.hwndItem, LB_GETTEXTLEN, item.itemID, 0);
     if (length > 0)
     {
@@ -312,8 +348,8 @@ Application::~Application()
         DestroyWindow(m_window);
     if (m_editorFont)
         DeleteObject(m_editorFont);
-    if (m_menuBackground)
-        DeleteObject(m_menuBackground);
+    if (m_menuRoot)
+        DestroyMenu(m_menuRoot);
     for (const HANDLE icons : m_assetIcons)
         if (icons)
             ImageList_Destroy(static_cast<HIMAGELIST>(icons));
@@ -345,6 +381,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_goalMesh = settings.goalMesh;
     m_checkpointMesh = settings.checkpointMesh;
     m_componentScripts = settings.componentScripts;
+    m_sceneSelection = settings.amberGrove ? m_playerMesh + 1 : 0;
     WNDCLASSW windowClass{};
     windowClass.hInstance = instance;
     windowClass.lpfnWndProc = WindowProc;
@@ -359,7 +396,7 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
 
     constexpr DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
     RECT bounds{0, 0, EditorWidth, EditorHeight};
-    AdjustWindowRect(&bounds, style, TRUE);
+    AdjustWindowRect(&bounds, style, FALSE);
     const std::wstring title = std::wstring(L"Hiro | ") +
         (projectPath.empty() ? L"Untitled" : projectPath.filename().wstring());
     m_window = CreateWindowExW(0, EditorClass, title.c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
@@ -369,6 +406,8 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         LogWin32Error("CreateWindowExW (editor)", GetLastError());
         return false;
     }
+    const BOOL darkCaption = !HighContrastEnabled();
+    DwmSetWindowAttribute(m_window, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkCaption, sizeof(darkCaption));
 
     const HMENU menu = CreateMenu();
     const HMENU file = CreatePopupMenu();
@@ -440,32 +479,10 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     AppendMenuW(window, MF_STRING, ToggleAssetsList, L"Assets &List View");
     const HMENU sections[]{file, edit, scene, window};
     for (UINT index = 0; index < MenuLabels.size(); ++index)
-    {
         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sections[index]), MenuLabels[index]);
-        MENUITEMINFOW item{sizeof(item)};
-        item.fMask = MIIM_FTYPE | MIIM_DATA;
-        item.fType = MFT_OWNERDRAW;
-        item.dwItemData = index + 1;
-        SetMenuItemInfoW(menu, index, TRUE, &item);
-    }
-    if (!HighContrastEnabled())
-    {
-        m_menuBackground = CreateSolidBrush(EditorBackground);
-        if (m_menuBackground)
-        {
-            MENUINFO style{sizeof(style)};
-            style.fMask = MIM_BACKGROUND;
-            style.hbrBack = m_menuBackground;
-            SetMenuInfo(menu, &style);
-        }
-    }
-    if (!SetMenu(m_window, menu))
-    {
-        const DWORD error = GetLastError();
-        DestroyMenu(menu);
-        LogWin32Error("SetMenu (editor)", error);
-        return false;
-    }
+    // The detached root owns the popup menus. Toolbar buttons are their visible anchors.
+    m_menuRoot = menu;
+    m_windowMenu = window;
     m_graphicsMenu = graphics;
     m_speedMenu = speed;
     m_zoomMenu = zoom;
@@ -500,6 +517,13 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
     m_play = createButton(L"Play", Play, 0);
     m_pause = createButton(L"Pause", Pause, 1);
     m_stop = createButton(L"Stop", Stop, 2);
+    for (UINT index = 0; index < MenuLabels.size(); ++index)
+    {
+        const UINT id = FirstToolbarMenuId + index;
+        if (!CreateWindowExW(0, L"BUTTON", MenuLabels[index], WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+            47 + index * 55, 7, 55, 28, m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)), instance, nullptr))
+            return false;
+    }
     m_previewStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
         EditorWidth - 335, 12, 320, 22, m_window, nullptr, instance, nullptr);
     m_buildStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
@@ -515,18 +539,19 @@ bool Application::Initialize(HINSTANCE instance, const std::filesystem::path& pr
         LogError("Could not create the editor toolbar.");
         return false;
     }
-    m_viewportToolbar[0] = CreateWindowExW(0, L"STATIC", L"Viewport", WS_CHILD | WS_VISIBLE,
+    m_viewportToolbar[0] = CreateWindowExW(0, L"STATIC", L"\u25C7  Scene", WS_CHILD | WS_VISIBLE,
         SceneWidth + 8, ToolbarHeight + 6, 72, 20, m_window,
         reinterpret_cast<HMENU>(static_cast<UINT_PTR>(ViewportHeadingId)), instance, nullptr);
-    constexpr std::array viewportActions{
+    constexpr std::pair<UINT, const wchar_t*> viewportActions[]{
         std::pair{ToggleViewportGrid, L"Grid: On"}, std::pair{ToggleViewportSnap, L"Snap: Off"},
-        std::pair{FrameSelected, L"Frame"}, std::pair{ToggleGameBackground, L"BG: Edit"}};
-    for (std::size_t index = 0; index < viewportActions.size(); ++index)
+        std::pair{FrameSelected, L"Frame"}, std::pair{ToggleGameBackground, L"BG: Edit"},
+        std::pair{OpenViewportZoom, L"100% \u25BE"}};
+    for (std::size_t index = 0; index < std::size(viewportActions); ++index)
     {
         const auto& [action, label] = viewportActions[index];
         m_viewportToolbar[index + 1] = CreateWindowExW(0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            SceneWidth + ViewportActionLeft + static_cast<int>(index) * ViewportActionSpacing,
-            ToolbarHeight + 3, ViewportActionWidth, 22,
+            SceneWidth + 8 + static_cast<int>(index) * 56,
+            ToolbarHeight + 29, 52, 22,
             m_window, reinterpret_cast<HMENU>(static_cast<UINT_PTR>(action)), instance, nullptr);
     }
     if (std::ranges::find(m_viewportToolbar, nullptr) != m_viewportToolbar.end())
@@ -680,8 +705,8 @@ void Application::LayoutEditor()
         SWP_NOZORDER | SWP_NOACTIVATE);
     for (std::size_t index = 1; index < m_viewportToolbar.size(); ++index)
         SetWindowPos(m_viewportToolbar[index], nullptr,
-            sceneWidth + ViewportActionLeft + static_cast<int>(index - 1) * ViewportActionSpacing,
-            ToolbarHeight + 3, ViewportActionWidth, 22, SWP_NOZORDER | SWP_NOACTIVATE);
+            sceneWidth + 8 + static_cast<int>(index - 1) * 56,
+            ToolbarHeight + 29, 52, 22, SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(m_viewport, nullptr, sceneWidth, ToolbarHeight + ViewportToolbarHeight, inspectorLeft - sceneWidth,
         (std::max)(1, contentHeight - ViewportToolbarHeight), SWP_NOZORDER | SWP_NOACTIVATE);
     if (m_assetsListView)
@@ -853,6 +878,16 @@ bool Application::HandlePanelResize(UINT message, LPARAM lParam)
 
 void Application::UpdateProjectControls()
 {
+    SetWindowTextW(m_viewportToolbar.back(), std::format(L"{}% \u25BE", m_camera.zoomPercent).c_str());
+    if (m_cameraSelected)
+    {
+        const std::array values{m_camera.position[0], m_camera.position[1], m_camera.zoomPercent};
+        for (size_t index = 0; index < values.size(); ++index)
+        {
+            SendMessageW(m_inspectorSliders[index], TBM_SETPOS, TRUE, values[index]);
+            SetWindowTextW(m_inspectorNumbers[index], std::to_wstring(values[index]).c_str());
+        }
+    }
     for (UINT item = SpeedHalf; item <= SpeedFast; ++item)
         CheckMenuItem(m_speedMenu, item, MF_BYCOMMAND |
             (m_playerSpeedPercent == 50 * static_cast<int>(item - SpeedHalf + 1) ? MF_CHECKED : MF_UNCHECKED));
@@ -1267,7 +1302,7 @@ void Application::ChooseProject(ProjectDialog action)
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = m_window;
-    dialog.lpstrFilter = L"Hiro Projects (*.hiro)\0*.hiro\0";
+    dialog.lpstrFilter = L"Hiro Projects (*.hiro; *.hero)\0*.hiro;*.hero\0";
     dialog.lpstrTitle = open ? L"Open Hiro Project" : saveAs ? L"Save Hiro Project As" : L"New Hiro Project";
     dialog.lpstrDefExt = L"hiro";
     dialog.lpstrFile = filename.data();
@@ -1285,10 +1320,12 @@ void Application::ChooseProject(ProjectDialog action)
 
     const std::filesystem::path path(filename.c_str());
     ProjectSettings settings;
-    if (path.extension() != L".hiro" || (open && !LoadProject(path, settings)))
+    const auto extension = path.extension().native();
+    if ((_wcsicmp(extension.c_str(), L".hiro") != 0 && _wcsicmp(extension.c_str(), L".hero") != 0) ||
+        (open && !LoadProject(path, settings)))
     {
-        LogError("Expected a valid .hiro project path.");
-        MessageBoxW(m_window, L"Choose a valid .hiro project path.", L"Hiro", MB_OK | MB_ICONERROR);
+        LogError("Expected a valid .hiro or .hero project path.");
+        MessageBoxW(m_window, L"Choose a valid .hiro or .hero project path.", L"Hiro", MB_OK | MB_ICONERROR);
         return;
     }
     if ((open && path == m_projectPath) || (!saveAs && !ConfirmProjectChange()))
@@ -1367,7 +1404,10 @@ void Application::ChooseProject(ProjectDialog action)
     m_goalMesh = settings.goalMesh;
     m_checkpointMesh = settings.checkpointMesh;
     m_componentScripts = settings.componentScripts;
-    m_sceneSelection = 0;
+    m_sceneSelection = settings.amberGrove ? m_playerMesh + 1 : 0;
+    m_cameraSelected = false;
+    m_sceneExpanded = true;
+    m_platformsExpanded = true;
     SetWindowTextW(m_sceneSearch, L"");
     RefreshSceneList();
     ShowInspectorSelection();
@@ -1415,7 +1455,7 @@ bool Application::CreateAssetsPanel()
     ListView_SetTextBkColor(m_assets, CLR_NONE);
     ListView_SetTextColor(m_assets, EditorText);
     ListView_SetExtendedListViewStyle(m_assets, LVS_EX_DOUBLEBUFFER | LVS_EX_FULLROWSELECT);
-    ListView_SetIconSpacing(m_assets, 92, 67);
+    ListView_SetIconSpacing(m_assets, 102, 84);
     LVCOLUMNW nameColumn{};
     nameColumn.mask = LVCF_WIDTH;
     nameColumn.cx = AssetsWidth - 145;
@@ -1424,7 +1464,7 @@ bool Application::CreateAssetsPanel()
     for (std::size_t index = 0; index < m_assetIcons.size(); ++index)
     {
         const bool useSmallIcons = index == 1;
-        const int size = useSmallIcons ? 16 : 32;
+        const int size = useSmallIcons ? 16 : 44;
         const auto icons = ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 4, 0);
         m_assetIcons[index] = icons;
         if (!icons)
@@ -1532,7 +1572,7 @@ size_t Application::MeshAtViewportPoint(POINT cursor) const
             camera.Zoom() + camera.Center(1) - mesh.position[1] / 100.0f) / scale;
         const float angle = mesh.rotation * (std::numbers::pi_v<float> / 180.0f);
         const float x = std::cos(angle) * u + std::sin(angle) * v;
-        const float y = -std::sin(angle) * u + std::cos(angle) * v;
+        const float y = (-std::sin(angle) * u + std::cos(angle) * v) / (mesh.heightPercent / 100.0f);
         const auto range = GetMeshRange(mesh.shape);
         for (UINT offset = 0; offset < range.count; offset += 3)
         {
@@ -1563,7 +1603,7 @@ size_t Application::MeshAtViewportPoint(POINT cursor) const
 
 std::optional<Application::AssetScript> Application::BindableAssetScript(int index) const
 {
-    if (m_playback != Playback::Stopped || m_previewBuild || !m_assetFolder.empty() || !CheckAssetDirectory() ||
+    if (m_playback != Playback::Stopped || m_previewBuild || !CheckAssetDirectory() ||
         index < 0 || static_cast<size_t>(index) >= m_visibleAssets.size())
         return std::nullopt;
     const auto& file = m_visibleAssets[index];
@@ -1575,11 +1615,11 @@ std::optional<Application::AssetScript> Application::BindableAssetScript(int ind
     if (managed)
         return std::nullopt;
 #endif
-    if (file == L"Player.cpp" || file == L"Player.cs")
+    if (m_assetFolder.empty() && (file == L"Player.cpp" || file == L"Player.cs"))
         return IsPlatformer() ? std::optional{AssetScript{false, managed}} : std::nullopt;
-    if (file == L"Goal.cpp" || file == L"Goal.cs")
+    if (m_assetFolder.empty() && (file == L"Goal.cpp" || file == L"Goal.cs"))
         return IsPlatformer() && m_goalMesh >= 0 ? std::optional{AssetScript{true, managed}} : std::nullopt;
-    const auto utf8 = file.u8string();
+    const auto utf8 = (m_assetFolder / file).generic_u8string();
     std::string name(reinterpret_cast<const char*>(utf8.data()), utf8.size());
     if (IsComponentScript(name))
         return AssetScript{false, managed, std::move(name)};
@@ -1599,6 +1639,7 @@ void Application::AssignAssetScript(const AssetScript& script, size_t selection)
     if (!script.file.empty() && !CanAttachComponent(selection, script.file))
         return;
     const auto previous = CurrentSceneEdit();
+    m_cameraSelected = false;
     if (!script.file.empty())
     {
         m_componentScripts[selection - 1].push_back({script.file});
@@ -1888,11 +1929,39 @@ void Application::CreateAssetFile(AssetKind kind)
         return;
     }
 
+    const auto root = m_projectPath.parent_path() / L"Assets";
+    std::vector<std::wstring> existingNames;
+    std::error_code error;
+    for (std::filesystem::recursive_directory_iterator entry(root, error), end;
+        !error && entry != end; entry.increment(error))
+    {
+        const auto& path = entry->path();
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        {
+            entry.disable_recursion_pending();
+            continue;
+        }
+        existingNames.push_back(path.filename().native());
+    }
+    if (error)
+    {
+        LogError("Could not list script names in Assets.");
+        return;
+    }
+
     for (int number = 1; number <= 1000; ++number)
     {
         const std::string base = "NewScript";
         const std::string name = number == 1 ? base : base + std::to_string(number);
         const std::string filename = name + (kind == AssetKind::CSharp ? ".cs" : ".cpp");
+        const std::wstring wideFilename(filename.begin(), filename.end());
+        // Moving or creating a script in another folder still uses the same runtime symbol.
+        if (std::ranges::any_of(existingNames, [&](const std::wstring& existing)
+        {
+            return CompareStringOrdinal(existing.c_str(), -1, wideFilename.c_str(), -1, TRUE) == CSTR_EQUAL;
+        }))
+            continue;
         const auto path = directory / filename;
         const auto source = kind == AssetKind::CSharp
             ? std::format("using Hiro.Engine;\r\n\r\nnamespace Hiro.Components;\r\n\r\npublic static class {}\r\n{{\r\n    public static void BeginPlay(uint objectIndex)\r\n    {{\r\n    }}\r\n}}\r\n", name)
@@ -2174,7 +2243,7 @@ bool Application::CreateScenePanels()
         inspectorLeft, panelTop + 224, InspectorWidth - 20, 20, ToggleObstacle);
     m_inspectorGoal = create(L"BUTTON", L"Set as Goal", BS_OWNERDRAW,
         inspectorLeft, panelTop + 246, InspectorWidth - 20, 20, ToggleGoal);
-    m_playerScript = create(L"STATIC", L"", WS_BORDER | SS_CENTER, inspectorLeft,
+    m_playerScript = create(L"STATIC", L"", SS_LEFTNOWORDWRAP, inspectorLeft,
         panelTop + 202, InspectorWidth - 76, 20, PlayerScript);
     m_removeScript = create(L"BUTTON", L"Remove", BS_OWNERDRAW, inspectorLeft + InspectorWidth - 72,
         panelTop + 202, 52, 20, RemoveScript);
@@ -2221,13 +2290,14 @@ bool Application::CreateScenePanels()
 
     for (size_t channel = 0; channel < m_inspectorSliders.size(); ++channel)
     {
-        const int y = panelTop + 72 + static_cast<int>(channel) * 21;
+        const int y = panelTop + 69 + static_cast<int>(channel) * 17;
         m_inspectorLabels[channel] = create(L"STATIC", L"", SS_LEFTNOWORDWRAP,
-            inspectorLeft, y, 76, 20);
+            inspectorLeft, y, 104, 17);
         m_inspectorNumbers[channel] = create(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
-            inspectorLeft + InspectorWidth - 72, y, 52, 20, InspectorNumberX + static_cast<UINT>(channel));
+            inspectorLeft + InspectorWidth - 87, y, 67, 17,
+            channel == HeightField ? InspectorNumberHeight : InspectorNumberX + static_cast<UINT>(channel));
         m_inspectorSliders[channel] = create(TRACKBAR_CLASSW, nullptr, TBS_HORZ | TBS_NOTICKS,
-            inspectorLeft + 76, y, InspectorWidth - 149, 20);
+            inspectorLeft + 104, y, InspectorWidth - 192, 17);
         if (!m_inspectorLabels[channel] || !m_inspectorSliders[channel] || !m_inspectorNumbers[channel])
         {
             LogError("Could not create a background tint control.");
@@ -2251,17 +2321,22 @@ void Application::RefreshSceneList()
     GetWindowTextW(m_sceneSearch, queryBuffer, static_cast<int>(std::size(queryBuffer)));
     const std::wstring_view query(queryBuffer);
     SendMessageW(m_sceneList, LB_RESETCONTENT, 0, 0);
-    const auto add = [&](const std::wstring& name, LRESULT sceneIndex, bool nested = false)
+    const auto add = [&](const std::wstring& name, LRESULT sceneIndex, const wchar_t* prefix)
     {
         if (!query.empty() && std::search(name.begin(), name.end(), query.begin(), query.end(),
                 [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); }) == name.end())
             return;
-        const auto label = nested ? L"    " + name : name;
+        const auto label = (query.empty() ? prefix : L"") + name;
         const auto row = SendMessageW(m_sceneList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
         if (row >= 0)
             SendMessageW(m_sceneList, LB_SETITEMDATA, row, sceneIndex);
     };
-    add(L"Background", 0);
+    add(L"Scene", 0, m_sceneExpanded ? L"\u25BE  \u25C7  " : L"\u25B8  \u25C7  ");
+    if (!m_sceneExpanded && query.empty())
+    {
+        SyncSceneListSelection();
+        return;
+    }
     const auto isPlatform = [&](size_t index)
     {
         return IsPlatformer() && index != m_playerMesh && static_cast<int>(index) != m_goalMesh &&
@@ -2272,7 +2347,11 @@ void Application::RefreshSceneList()
         const auto& mesh = index == 0 ? m_primaryMesh : m_extraMeshes[index - 1];
         const auto name = mesh.name.empty() ?
             (index == 0 ? L"Triangle" : std::format(L"{} {}", mesh.shape == MeshShape::Quad ? L"Quad" : L"Triangle", index + 1)) : mesh.name;
-        add(static_cast<int>(index) == m_checkpointMesh ? name + L"  [Checkpoint]" : name, index + 1, nested);
+        const auto prefix = index == m_playerMesh && IsPlatformer() ? L"    \u25B3  " :
+            static_cast<int>(index) == m_goalMesh ? L"    \u2606  " :
+            static_cast<int>(index) == m_checkpointMesh ? L"        \u2691  " :
+            nested ? L"        \u25C7  " : L"    \u25C7  ";
+        add(static_cast<int>(index) == m_checkpointMesh ? name + L"  [Checkpoint]" : name, index + 1, prefix);
     };
     bool hasPlatforms = false;
     for (size_t index = 0; index <= m_extraMeshes.size(); ++index)
@@ -2282,10 +2361,11 @@ void Application::RefreshSceneList()
         else if (static_cast<int>(index) != m_goalMesh)
             addMesh(index, false);
     }
+    add(L"Camera", CameraRow, L"    \u25A3  ");
     if (hasPlatforms)
     {
         if (query.empty())
-            add(m_platformsExpanded ? L"\u25BE  Platforms" : L"\u25B8  Platforms", PlatformsGroup);
+            add(L"Platforms", PlatformsGroup, m_platformsExpanded ? L"    \u25BE  " : L"    \u25B8  ");
         if (m_platformsExpanded || !query.empty())
         {
             for (size_t index = 0; index <= m_extraMeshes.size(); ++index)
@@ -2298,12 +2378,16 @@ void Application::RefreshSceneList()
     SyncSceneListSelection();
 }
 
-bool Application::ToggleSceneGroup()
+bool Application::ToggleSceneGroup(std::optional<bool> expanded)
 {
     const auto row = SendMessageW(m_sceneList, LB_GETCURSEL, 0, 0);
-    if (SendMessageW(m_sceneList, LB_GETITEMDATA, row, 0) != PlatformsGroup)
+    if (row < 0 || GetWindowTextLengthW(m_sceneSearch) != 0)
         return false;
-    m_platformsExpanded = !m_platformsExpanded;
+    const auto item = SendMessageW(m_sceneList, LB_GETITEMDATA, row, 0);
+    if (item != 0 && item != PlatformsGroup)
+        return false;
+    auto& state = item == 0 ? m_sceneExpanded : m_platformsExpanded;
+    state = expanded.value_or(!state);
     RefreshSceneList();
     // Keep keyboard focus on the group so the next press can expand it again.
     SendMessageW(m_sceneList, LB_SETCURSEL, row, 0);
@@ -2315,7 +2399,8 @@ void Application::SyncSceneListSelection()
     const auto count = SendMessageW(m_sceneList, LB_GETCOUNT, 0, 0);
     for (LRESULT row = 0; row < count; ++row)
     {
-        if (SendMessageW(m_sceneList, LB_GETITEMDATA, row, 0) == static_cast<LRESULT>(m_sceneSelection))
+        if (SendMessageW(m_sceneList, LB_GETITEMDATA, row, 0) ==
+            (m_cameraSelected ? CameraRow : static_cast<LRESULT>(m_sceneSelection)))
         {
             SendMessageW(m_sceneList, LB_SETCURSEL, row, 0);
             return;
@@ -2327,6 +2412,7 @@ void Application::SyncSceneListSelection()
 void Application::ShowInspectorSelection()
 {
     SetKeyCapture(-1);
+    SetWindowTextW(m_inspectorTitle, m_cameraSelected ? L"Camera" : L"Inspector");
     ShowWindow(m_inspectorTitle, m_sceneSelection == 0 ? SW_SHOW : SW_HIDE);
     ShowWindow(m_transformHeading, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
     ShowWindow(m_nameField, m_sceneSelection == 0 ? SW_HIDE : SW_SHOW);
@@ -2395,8 +2481,8 @@ void Application::ShowInspectorSelection()
     {
         const bool managed = m_goalScript == GoalScript::Managed ||
             (m_goalScript == GoalScript::FollowPlayer && m_managedPlayer);
-        SetWindowTextW(m_playerScript, m_goalScript == GoalScript::None ? L"Drop Goal script" :
-            managed ? L"Goal.cs" : L"Goal.cpp");
+        SetWindowTextW(m_playerScript, m_goalScript == GoalScript::None ? L"  Drop Goal script" :
+            managed ? L"  </>   Goal.cs" : L"  </>   Goal.cpp");
     }
     EnableWindow(m_inspectorGoal, m_sceneSelection != 0 && !playerSelected && m_playback == Playback::Stopped);
     SetWindowTextW(m_inspectorPlayer, playerSelected ? L"Player Mesh" : L"Set as Player");
@@ -2421,20 +2507,35 @@ void Application::ShowInspectorSelection()
         EnableMenuItem(menu, DuplicateMesh, MF_BYCOMMAND | (m_sceneSelection != 0 && capacity ? MF_ENABLED : MF_GRAYED));
         EnableMenuItem(menu, RemoveTriangle, MF_BYCOMMAND | (m_sceneSelection > 1 ? MF_ENABLED : MF_GRAYED));
     }
-    SetWindowTextW(m_inspectorReset, m_sceneSelection != 0 ? L"Reset Transform" : L"Reset Tint");
+    SetWindowTextW(m_inspectorReset, m_cameraSelected ? L"Reset Camera" :
+        m_sceneSelection != 0 ? L"Reset Transform" : L"Reset Tint");
 
     // Both properties reuse the controls, but retain separate values in project state.
-    ShowWindow(m_inspectorLabels.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_inspectorSliders.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_inspectorNumbers.back(), m_sceneSelection != 0 ? SW_SHOW : SW_HIDE);
-    const size_t count = m_sceneSelection != 0 ? m_inspectorSliders.size() : m_backgroundTint.size();
+    const size_t count = m_sceneSelection == 0 ? m_backgroundTint.size() :
+        SelectedMesh().shape == MeshShape::Quad ? m_inspectorSliders.size() : HeightField;
+    // Mesh transforms use typed numeric fields. Keep sliders for tuning tint and camera.
+    for (size_t index = 0; index < m_inspectorSliders.size(); ++index)
+    {
+        ShowWindow(m_inspectorSliders[index],
+            m_sceneSelection == 0 && index < m_backgroundTint.size() ? SW_SHOW : SW_HIDE);
+        ShowWindow(m_inspectorLabels[index], index < count ? SW_SHOW : SW_HIDE);
+        ShowWindow(m_inspectorNumbers[index], index < count ? SW_SHOW : SW_HIDE);
+    }
     for (size_t index = 0; index < count; ++index)
     {
         const bool scale = index == SelectedMesh().position.size();
-        const bool rotation = index == m_inspectorSliders.size() - 1;
-        const int minimum = m_sceneSelection == 0 ? 0 : scale ? MinMeshScale : rotation ? -MaxMeshRotation : -MaxPositionPercent;
-        const int maximum = m_sceneSelection == 0 ? MaxTintPercent : scale ? MaxMeshScale : rotation ? MaxMeshRotation : MaxPositionPercent;
-        const int value = m_sceneSelection == 0 ? m_backgroundTint[index] : scale ? SelectedMesh().scale : rotation ? SelectedMesh().rotation : SelectedMesh().position[index];
+        const bool rotation = index == RotationField;
+        const bool height = index == HeightField;
+        int minimum = m_sceneSelection == 0 ? 0 : height ? 5 : scale ? MinMeshScale : rotation ? -MaxMeshRotation : -MaxPositionPercent;
+        int maximum = m_sceneSelection == 0 ? MaxTintPercent : height ? 200 : scale ? MaxMeshScale : rotation ? MaxMeshRotation : MaxPositionPercent;
+        int value = m_sceneSelection == 0 ? m_backgroundTint[index] : height ? SelectedMesh().heightPercent :
+            scale ? SelectedMesh().scale : rotation ? SelectedMesh().rotation : SelectedMesh().position[index];
+        if (m_cameraSelected)
+        {
+            minimum = scale ? Camera2D::MinZoom : -Camera2D::CenterLimit;
+            maximum = scale ? Camera2D::MaxZoom : Camera2D::CenterLimit;
+            value = scale ? m_camera.zoomPercent : m_camera.position[index];
+        }
         SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMIN, FALSE, minimum);
         SendMessageW(m_inspectorSliders[index], TBM_SETRANGEMAX, FALSE, maximum);
         SendMessageW(m_inspectorSliders[index], TBM_SETPOS, TRUE, value);
@@ -2452,8 +2553,8 @@ constexpr std::array PlayerKeyNames{
 
 void Application::RefreshPlayerFields()
 {
-    SetWindowTextW(m_playerScript, m_playerScriptRemoved ? L"Drop Player script" :
-        m_managedPlayer ? L"Script: Player.cs" : L"Script: Player.cpp");
+    SetWindowTextW(m_playerScript, m_playerScriptRemoved ? L"  Drop Player script" :
+        m_managedPlayer ? L"  </>   Player.cs" : L"  </>   Player.cpp");
     SetWindowTextW(m_playerFields[0], std::to_wstring(m_playerSpeedPercent).c_str());
     SetWindowTextW(m_playerFields[1], std::to_wstring(m_playerControls.jumpHeightPercent).c_str());
     for (size_t index = 0; index < m_playerControls.keys.size(); ++index)
@@ -2519,28 +2620,41 @@ void Application::ReadPlayerFields()
 
 void Application::ReadInspectorValues()
 {
-    const size_t count = m_sceneSelection != 0 ? m_inspectorSliders.size() : m_backgroundTint.size();
+    constexpr std::array cameraLabels{L"Center X (%)", L"Center Y (%)", L"Zoom (%)"};
+    const size_t count = m_sceneSelection == 0 ? m_backgroundTint.size() :
+        SelectedMesh().shape == MeshShape::Quad ? m_inspectorSliders.size() : HeightField;
     for (size_t index = 0; index < count; ++index)
     {
         const int value = static_cast<int>(SendMessageW(m_inspectorSliders[index], TBM_GETPOS, 0, 0));
-        if (m_sceneSelection == 0)
+        if (m_cameraSelected)
+        {
+            if (index < m_camera.position.size())
+                m_camera.position[index] = value;
+            else
+                m_camera.zoomPercent = value;
+        }
+        else if (m_sceneSelection == 0)
             m_backgroundTint[index] = value;
         else if (index == SelectedMesh().position.size())
             SelectedMesh().scale = value;
-        else if (index == m_inspectorSliders.size() - 1)
+        else if (index == RotationField)
             SelectedMesh().rotation = value;
+        else if (index == HeightField)
+            SelectedMesh().heightPercent = value;
         else
             SelectedMesh().position[index] = value;
         const auto label = std::format(L"{} ({})", m_sceneSelection != 0 ? TransformLabels[index] : ColorChannels[index],
-            index == m_inspectorSliders.size() - 1 ? L"\u00B0" : L"%");
-        SetWindowTextW(m_inspectorLabels[index], label.c_str());
+            index == RotationField ? L"\u00B0" : L"%");
+        SetWindowTextW(m_inspectorLabels[index], m_cameraSelected ? cameraLabels[index] : label.c_str());
         SetWindowTextW(m_inspectorNumbers[index], std::to_wstring(value).c_str());
     }
+    if (m_cameraSelected)
+        UpdateProjectControls();
 }
 
 void Application::ApplyInspectorNumber(std::size_t index)
 {
-    if (IsPreviewActive() || (m_sceneSelection == 0 && index >= m_backgroundTint.size()))
+    if (IsPreviewActive() || !(GetWindowLongPtrW(m_inspectorNumbers[index], GWL_STYLE) & WS_VISIBLE))
         return;
     wchar_t text[8]{};
     GetWindowTextW(m_inspectorNumbers[index], text, static_cast<int>(std::size(text)));
@@ -2563,7 +2677,7 @@ void Application::ApplyInspectorNumber(std::size_t index)
 Application::SceneEdit Application::CurrentSceneEdit() const
 {
     return {m_backgroundTint, m_primaryMesh, m_extraMeshes, m_playerMesh, m_obstacles, m_goalMesh, m_checkpointMesh,
-        m_managedPlayer, m_playerScriptRemoved, m_goalScript, m_componentScripts};
+        m_managedPlayer, m_playerScriptRemoved, m_goalScript, m_componentScripts, m_camera};
 }
 
 void Application::RefreshComponentValue()
@@ -2635,6 +2749,7 @@ void Application::RestoreSceneEdit(bool redo)
     m_goalMesh = edit.goal;
     m_checkpointMesh = edit.checkpoint;
     m_componentScripts = edit.componentScripts;
+    m_camera = edit.camera;
     m_managedPlayer = edit.managedPlayer;
     m_playerScriptRemoved = edit.playerScriptRemoved;
     m_goalScript = edit.goalScript;
@@ -2816,6 +2931,7 @@ LRESULT CALLBACK Application::ViewportProc(HWND window, UINT message, WPARAM wPa
         if (selected == 0)
             return 0;
         app.m_sceneSelection = selected;
+        app.m_cameraSelected = false;
         app.SyncSceneListSelection();
         app.ShowInspectorSelection();
         app.m_dragStart = cursor;
@@ -2898,14 +3014,30 @@ void Application::StartReloadedPreview()
 
 bool Application::TranslateShortcut(MSG& message)
 {
+    if (message.message == WM_SYSKEYDOWN && (message.lParam & (1L << 29)))
+    {
+        for (UINT index = 0; index < MenuLabels.size(); ++index)
+        {
+            if (message.wParam == MenuLabels[index][0])
+            {
+                OpenToolbarMenu(index);
+                return true;
+            }
+        }
+    }
     if (message.hwnd == m_componentValue && message.message == WM_KEYDOWN && message.wParam == VK_RETURN)
     {
         ApplyComponentValue();
         return true;
     }
-    if (message.hwnd == m_sceneList && message.message == WM_KEYDOWN &&
-        (message.wParam == VK_RETURN || message.wParam == VK_SPACE) && ToggleSceneGroup())
-        return true;
+    if (message.hwnd == m_sceneList && message.message == WM_KEYDOWN)
+    {
+        if ((message.wParam == VK_RETURN || message.wParam == VK_SPACE) && ToggleSceneGroup())
+            return true;
+        if ((message.wParam == VK_LEFT || message.wParam == VK_RIGHT) &&
+            ToggleSceneGroup(message.wParam == VK_RIGHT))
+            return true;
+    }
     if (message.message == WM_KEYDOWN && m_sceneSelection != 0 && m_playback == Playback::Stopped)
     {
         if (message.hwnd == m_sceneList && message.wParam == VK_F2)
@@ -3055,13 +3187,19 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
             const float right = box.high[0] + 8.0f / (scene.right - scene.left);
             const float bottom = box.low[1] - 8.0f / (scene.bottom - scene.top);
             const float top = box.high[1] + 8.0f / (scene.bottom - scene.top);
-            constexpr std::array outlineColor{0.98f, 0.70f, 0.29f};
+            constexpr std::array outlineColor{0.66f, 0.91f, 0.98f};
             for (const float y : {bottom, top})
                 frame.meshes.push_back({{(left + right) / 2.0f, y}, (right - left) / 2.0f,
                     0.0f, MeshShape::EditorOutline, outlineColor});
             for (const float x : {left, right})
                 frame.meshes.push_back({{x, (bottom + top) / 2.0f}, (top - bottom) / 2.0f,
                     std::numbers::pi_v<float> / 2.0f, MeshShape::EditorOutline, outlineColor});
+            const float cornerWidth = 4.0f / (scene.right - scene.left);
+            const float cornerHeight = 4.0f / (scene.bottom - scene.top);
+            for (const float x : {left, right})
+                for (const float y : {bottom, top})
+                    frame.meshes.push_back({{x, y}, cornerWidth, 0.0f,
+                        MeshShape::ArtRectangle, {0.88f, 0.98f, 1.0f}, cornerHeight / cornerWidth});
             // Both handles keep the same screen length when zooming or resizing.
             frame.meshes.push_back({position, 2.0f * MoveHandleLength / (scene.right - scene.left),
                 0.0f, MeshShape::EditorArrow, {1.0f, 0.50f, 0.25f}});
@@ -3132,6 +3270,70 @@ bool Application::IsAtWorldFloor(float verticalOffset) const
 bool Application::TestPreviewControls()
 {
     m_skipPreviewBuild = true;
+    const auto verifySceneControls = [&]
+    {
+        RECT client{}, play{}, stop{};
+        GetClientRect(m_window, &client);
+        GetWindowRect(m_play, &play);
+        GetWindowRect(m_stop, &stop);
+        POINT center{(play.left + stop.right) / 2, play.top};
+        ScreenToClient(m_window, &center);
+        if (std::abs(center.x - client.right / 2) > 1 || center.y >= ToolbarHeight || GetMenu(m_window))
+            return false;
+        for (UINT index = 0; index < MenuLabels.size(); ++index)
+        {
+            wchar_t label[16]{};
+            GetDlgItemTextW(m_window, FirstToolbarMenuId + index, label, static_cast<int>(std::size(label)));
+            if (std::wstring_view(label) != MenuLabels[index] || !GetSubMenu(m_menuRoot, index))
+                return false;
+        }
+
+        const auto select = [&](LRESULT item)
+        {
+            const auto rows = SendMessageW(m_sceneList, LB_GETCOUNT, 0, 0);
+            for (LRESULT row = 0; row < rows; ++row)
+            {
+                if (SendMessageW(m_sceneList, LB_GETITEMDATA, row, 0) != item)
+                    continue;
+                SendMessageW(m_sceneList, LB_SETCURSEL, row, 0);
+                SendMessageW(m_window, WM_COMMAND, MAKEWPARAM(SceneList, LBN_SELCHANGE),
+                    reinterpret_cast<LPARAM>(m_sceneList));
+                return true;
+            }
+            return false;
+        };
+        if (!select(CameraRow) || !m_cameraSelected)
+            return false;
+        const auto oldZoom = m_camera.zoomPercent;
+        const int testZoom = oldZoom == 125 ? 150 : 125;
+        SetWindowTextW(m_inspectorNumbers[2], std::to_wstring(testZoom).c_str());
+        ApplyInspectorNumber(2);
+        if (m_camera.zoomPercent != testZoom)
+            return false;
+        RestoreSceneEdit(false);
+        if (m_camera.zoomPercent != oldZoom || !select(0))
+            return false;
+        if (!m_savedSettings.amberGrove)
+            return true;
+
+        const auto meshSelection = m_checkpointMesh + 1;
+        if (m_checkpointMesh < 0 || !select(meshSelection))
+            return false;
+        const int oldHeight = SelectedMesh().heightPercent;
+        const int testHeight = oldHeight == 60 ? 90 : 60;
+        SetWindowTextW(m_inspectorNumbers[HeightField], std::to_wstring(testHeight).c_str());
+        ApplyInspectorNumber(HeightField);
+        if (SelectedMesh().heightPercent != testHeight)
+            return false;
+        RestoreSceneEdit(false);
+        return m_sceneSelection == static_cast<size_t>(meshSelection) &&
+            SelectedMesh().heightPercent == oldHeight && select(0);
+    };
+    if (!verifySceneControls())
+    {
+        LogError("Editor scene or toolbar controls failed their smoke test.");
+        return false;
+    }
     LogWarning("Editor warning smoke test.");
     LogError("Editor console smoke test.");
     RefreshConsole();
@@ -3181,6 +3383,9 @@ bool Application::TestPreviewControls()
         return false;
 
     constexpr ClearColor testColor{0.25f, 0.5f, 0.75f, 1.0f};
+    m_sceneSelection = 0;
+    SyncSceneListSelection();
+    ShowInspectorSelection();
     send(ResetInspector);
     SendMessageW(m_inspectorSliders[0], TBM_SETPOS, TRUE, 50);
     SendMessageW(m_window, WM_HSCROLL, TB_THUMBPOSITION, reinterpret_cast<LPARAM>(m_inspectorSliders[0]));
@@ -3196,8 +3401,24 @@ bool Application::TestPreviewControls()
     return m_api == otherApi && Render({0.08f, 0.12f, 0.20f, 1.0f});
 }
 
+void Application::OpenToolbarMenu(UINT index)
+{
+    const HWND button = GetDlgItem(m_window, FirstToolbarMenuId + index);
+    RECT anchor{};
+    GetWindowRect(button, &anchor);
+    const UINT choice = TrackPopupMenu(GetSubMenu(m_menuRoot, index), TPM_RETURNCMD | TPM_NONOTIFY,
+        anchor.left, anchor.bottom, 0, m_window, nullptr);
+    if (choice)
+        HandleCommand(choice);
+}
+
 void Application::HandleCommand(UINT command)
 {
+    if (command >= FirstToolbarMenuId && command < FirstToolbarMenuId + MenuLabels.size())
+    {
+        OpenToolbarMenu(command - FirstToolbarMenuId);
+        return;
+    }
     if (m_previewBuild && (command == Play || command == Open || command == NewProject ||
         command == SaveProjectAs || command == RunProject || command == ExportProject))
         return;
@@ -3294,7 +3515,7 @@ void Application::HandleCommand(UINT command)
             ListView_SetColumnWidth(m_assets, 0, LVSCW_AUTOSIZE_USEHEADER);
         if (selected >= 0)
             ListView_EnsureVisible(m_assets, selected, FALSE);
-        CheckMenuItem(GetMenu(m_window), ToggleAssetsList, MF_BYCOMMAND |
+        CheckMenuItem(m_windowMenu, ToggleAssetsList, MF_BYCOMMAND |
             (m_assetsListView ? MF_CHECKED : MF_UNCHECKED));
         return;
     }
@@ -3414,13 +3635,13 @@ void Application::HandleCommand(UINT command)
     case ToggleViewportGrid:
         m_showViewportGrid = !m_showViewportGrid;
         SetWindowTextW(m_viewportToolbar[1], m_showViewportGrid ? L"Grid: On" : L"Grid: Off");
-        CheckMenuItem(GetMenu(m_window), ToggleViewportGrid, MF_BYCOMMAND |
+        CheckMenuItem(m_windowMenu, ToggleViewportGrid, MF_BYCOMMAND |
             (m_showViewportGrid ? MF_CHECKED : MF_UNCHECKED));
         return;
     case ToggleViewportSnap:
         m_snapToViewportGrid = !m_snapToViewportGrid;
         SetWindowTextW(m_viewportToolbar[2], m_snapToViewportGrid ? L"Snap: On" : L"Snap: Off");
-        CheckMenuItem(GetMenu(m_window), ToggleViewportSnap, MF_BYCOMMAND |
+        CheckMenuItem(m_windowMenu, ToggleViewportSnap, MF_BYCOMMAND |
             (m_snapToViewportGrid ? MF_CHECKED : MF_UNCHECKED));
         return;
     case ResetViewportCamera:
@@ -3435,7 +3656,7 @@ void Application::HandleCommand(UINT command)
     case ToggleGameBackground:
         m_showGameBackground = !m_showGameBackground;
         SetWindowTextW(m_viewportToolbar[4], m_showGameBackground ? L"BG: Game" : L"BG: Edit");
-        CheckMenuItem(GetMenu(m_window), ToggleGameBackground,
+        CheckMenuItem(m_windowMenu, ToggleGameBackground,
             MF_BYCOMMAND | (m_showGameBackground ? MF_CHECKED : MF_UNCHECKED));
         return;
     case ResetEditorLayout:
@@ -3488,6 +3709,16 @@ void Application::HandleCommand(UINT command)
         UpdateProjectControls();
         LogInfo(std::format("Player speed set to {}%.", m_playerSpeedPercent).c_str());
         return;
+    case OpenViewportZoom:
+    {
+        RECT anchor{};
+        GetWindowRect(m_viewportToolbar.back(), &anchor);
+        const auto choice = TrackPopupMenu(m_zoomMenu, TPM_RETURNCMD | TPM_NONOTIFY,
+            anchor.left, anchor.bottom, 0, m_window, nullptr);
+        if (choice != 0)
+            HandleCommand(choice);
+        return;
+    }
     case Zoom50:
     case Zoom100:
     case Zoom150:
@@ -3505,13 +3736,16 @@ void Application::HandleCommand(UINT command)
     case ResetInspector:
     {
         const auto previous = CurrentSceneEdit();
-        if (m_sceneSelection != 0)
+        if (m_cameraSelected)
+            m_camera = {};
+        else if (m_sceneSelection != 0)
         {
         {
             auto& mesh = SelectedMesh();
             mesh.position = {};
             mesh.scale = DefaultMeshScale;
             mesh.rotation = 0;
+            mesh.heightPercent = 100;
         }
         }
         else
@@ -3665,6 +3899,8 @@ void Application::HandleCommand(UINT command)
         }
         else if ((command == AddTriangle || command == AddQuad) && m_extraMeshes.size() < MaxSceneMeshes - 1)
         {
+            m_cameraSelected = false;
+            m_sceneExpanded = true;
             m_extraMeshes.push_back({{40, 25}, 60, 0,
                 command == AddQuad ? MeshShape::Quad : MeshShape::Triangle});
             m_sceneSelection = m_extraMeshes.size() + 1;
@@ -3751,7 +3987,7 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     if (message == WM_GETMINMAXINFO)
     {
         RECT minimum{0, 0, MinEditorWidth, MinEditorHeight};
-        AdjustWindowRect(&minimum, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, TRUE);
+        AdjustWindowRect(&minimum, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, FALSE);
         auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
         info->ptMinTrackSize.x = minimum.right - minimum.left;
         info->ptMinTrackSize.y = minimum.bottom - minimum.top;
@@ -3812,25 +4048,6 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     if (message == WM_DRAWITEM)
     {
         const auto& item = *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
-        if (item.CtlType == ODT_MENU && item.itemData > 0 && item.itemData <= MenuLabels.size())
-        {
-            const bool selected = (item.itemState & (ODS_SELECTED | ODS_HOTLIGHT)) != 0;
-            const bool highContrast = HighContrastEnabled();
-            const auto background = highContrast ? GetSysColor(selected ? COLOR_HIGHLIGHT : COLOR_MENU) :
-                selected ? PanelHeader : EditorBackground;
-            SetDCBrushColor(item.hDC, background);
-            FillRect(item.hDC, &item.rcItem, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-            SetBkMode(item.hDC, TRANSPARENT);
-            SetTextColor(item.hDC, highContrast ? GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT) :
-                selected ? EditorAccent : EditorText);
-            const auto previous = SelectObject(item.hDC, app && app->m_editorFont ?
-                app->m_editorFont : GetStockObject(DEFAULT_GUI_FONT));
-            RECT bounds = item.rcItem;
-            DrawTextW(item.hDC, MenuLabels[item.itemData - 1], -1, &bounds, DT_CENTER | DT_VCENTER | DT_SINGLELINE |
-                ((item.itemState & ODS_NOACCEL) ? DT_HIDEPREFIX : 0));
-            SelectObject(item.hDC, previous);
-            return TRUE;
-        }
         if (item.CtlType == ODT_BUTTON)
         {
             const bool active = app && ((item.CtlID == ToggleConsoleErrors && app->m_consoleFilter == LogLevel::Error) ||
@@ -3839,26 +4056,9 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
             return TRUE;
         }
     }
-    if (message == WM_MEASUREITEM && wParam == 0)
-    {
-        auto& item = *reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
-        if (item.CtlType == ODT_MENU && item.itemData > 0 && item.itemData <= MenuLabels.size())
-        {
-            item.itemWidth = 52;
-            item.itemHeight = 25;
-            return TRUE;
-        }
-    }
-    if (message == WM_MENUCHAR && reinterpret_cast<HMENU>(lParam) == GetMenu(window))
-    {
-        const auto key = std::towlower(LOWORD(wParam));
-        for (WORD index = 0; index < MenuLabels.size(); ++index)
-            if (key == std::towlower(MenuLabels[index][1]))
-                return MAKELRESULT(index, MNC_EXECUTE);
-    }
     if (message == WM_MEASUREITEM && (wParam == SceneList || wParam == AssetFolders))
     {
-        reinterpret_cast<MEASUREITEMSTRUCT*>(lParam)->itemHeight = 17;
+        reinterpret_cast<MEASUREITEMSTRUCT*>(lParam)->itemHeight = wParam == SceneList ? 24 : 17;
         return TRUE;
     }
     if (message == WM_DRAWITEM && (wParam == SceneList || wParam == AssetFolders))
@@ -3884,7 +4084,8 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
         const bool logo = GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == LogoId;
         const int id = GetDlgCtrlID(reinterpret_cast<HWND>(lParam));
         const bool heading = id >= SceneHeadingId && id <= TransformHeadingId;
-        const auto background = list ? ConsoleBackground : heading ? PanelHeader : EditorBackground;
+        const bool scriptHeader = id == PlayerScript;
+        const auto background = list ? ConsoleBackground : heading || scriptHeader ? PanelHeader : EditorBackground;
         const bool build = app && GetDlgCtrlID(reinterpret_cast<HWND>(lParam)) == BuildStatusId;
         const auto buildColor = build && app->m_buildState == BuildState::Failed ? RGB(255, 120, 120) :
             build && (app->m_buildState == BuildState::Cached || app->m_buildState == BuildState::Succeeded) ?
@@ -3953,6 +4154,32 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
     if (app && message == WM_NOTIFY)
     {
         const auto* notification = reinterpret_cast<const NMHDR*>(lParam);
+        if (notification->hwndFrom == app->m_assets && notification->code == NM_CUSTOMDRAW &&
+            ListView_GetView(app->m_assets) == LV_VIEW_ICON && !HighContrastEnabled())
+        {
+            const auto& draw = reinterpret_cast<const NMLVCUSTOMDRAW*>(lParam)->nmcd;
+            if (draw.dwDrawStage == CDDS_PREPAINT)
+                return CDRF_NOTIFYITEMDRAW;
+            if (draw.dwDrawStage == CDDS_ITEMPREPAINT)
+            {
+                const int index = static_cast<int>(draw.dwItemSpec);
+                RECT icon{};
+                if (ListView_GetItemRect(app->m_assets, index, &icon, LVIR_ICON))
+                {
+                    const int center = (icon.left + icon.right) / 2;
+                    const bool selected = (ListView_GetItemState(app->m_assets, index, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+                    const auto pen = SelectObject(draw.hdc, GetStockObject(DC_PEN));
+                    const auto brush = SelectObject(draw.hdc, GetStockObject(DC_BRUSH));
+                    SetDCPenColor(draw.hdc, selected ? EditorAccent : RGB(59, 60, 66));
+                    SetDCBrushColor(draw.hdc, selected ? RGB(53, 42, 32) : RGB(33, 34, 38));
+                    // Leave the native item in charge of labels, drag initiation and accessibility.
+                    RoundRect(draw.hdc, center - 44, icon.top - 2, center + 44, icon.bottom + 29, 8, 8);
+                    SelectObject(draw.hdc, brush);
+                    SelectObject(draw.hdc, pen);
+                }
+            }
+            return CDRF_DODEFAULT;
+        }
         if (notification->hwndFrom == app->m_assets &&
             (notification->code == LVN_BEGINLABELEDITW || notification->code == LVN_ENDLABELEDITW))
         {
@@ -4012,10 +4239,12 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                     else if (HIWORD(wParam) == EN_SETFOCUS)
                         GameplayKeyboard.Clear();
                 }
-                else if (LOWORD(wParam) >= InspectorNumberX && LOWORD(wParam) <= InspectorNumberRotation)
+                else if ((LOWORD(wParam) >= InspectorNumberX && LOWORD(wParam) <= InspectorNumberRotation) ||
+                    LOWORD(wParam) == InspectorNumberHeight)
                 {
                     if (HIWORD(wParam) == EN_KILLFOCUS)
-                        app->ApplyInspectorNumber(LOWORD(wParam) - InspectorNumberX);
+                        app->ApplyInspectorNumber(LOWORD(wParam) == InspectorNumberHeight ?
+                            HeightField : LOWORD(wParam) - InspectorNumberX);
                 }
                 else if (LOWORD(wParam) == ComponentChoice)
                 {
@@ -4030,9 +4259,10 @@ LRESULT CALLBACK Application::WindowProc(HWND window, UINT message, WPARAM wPara
                     {
                         const auto row = SendMessageW(app->m_sceneList, LB_GETCURSEL, 0, 0);
                         const auto selected = SendMessageW(app->m_sceneList, LB_GETITEMDATA, row, 0);
-                        if (selected >= 0)
+                        if (row >= 0 && (selected >= 0 || selected == CameraRow))
                         {
-                            app->m_sceneSelection = static_cast<size_t>(selected);
+                            app->m_cameraSelected = selected == CameraRow;
+                            app->m_sceneSelection = app->m_cameraSelected ? 0 : static_cast<size_t>(selected);
                             app->ShowInspectorSelection();
                         }
                     }

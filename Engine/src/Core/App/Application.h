@@ -118,7 +118,7 @@ private:
     void ApplyComponentValue();
     void SetSelectedTint(COLORREF tint);
     void RefreshSceneList();
-    bool ToggleSceneGroup();
+    bool ToggleSceneGroup(std::optional<bool> expanded = std::nullopt);
     void SyncSceneListSelection();
     MeshSettings& SelectedMesh();
     struct SceneEdit
@@ -134,6 +134,7 @@ private:
         bool playerScriptRemoved;
         GoalScript goalScript;
         SceneScripts componentScripts;
+        Camera2D camera;
         bool operator==(const SceneEdit&) const = default;
     };
     SceneEdit CurrentSceneEdit() const;
@@ -164,7 +165,7 @@ private:
     HACCEL m_shortcuts = nullptr;
     bool m_titleDirty = false;
     HWND m_viewport = nullptr;
-    std::array<HWND, 5> m_viewportToolbar{};
+    std::array<HWND, 6> m_viewportToolbar{};
     HWND m_play = nullptr;
     HWND m_pause = nullptr;
     HWND m_stop = nullptr;
@@ -223,7 +224,9 @@ private:
     int m_keyCapture = -1;
     std::optional<AssetScript> m_draggedPlayerScript;
     size_t m_sceneSelection = 0;
+    bool m_cameraSelected = false;
     bool m_platformsExpanded = true;
+    bool m_sceneExpanded = true;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;
     std::optional<SceneEdit> m_sliderEdit;
@@ -238,9 +241,9 @@ private:
     std::vector<std::filesystem::path> m_visibleFolders;
     std::uint64_t m_logRevision = 0;
     std::optional<LogLevel> m_consoleFilter;
-    std::array<HWND, 4> m_inspectorSliders{};
-    std::array<HWND, 4> m_inspectorLabels{};
-    std::array<HWND, 4> m_inspectorNumbers{};
+    std::array<HWND, 5> m_inspectorSliders{};
+    std::array<HWND, 5> m_inspectorLabels{};
+    std::array<HWND, 5> m_inspectorNumbers{};
     std::array<int, 3> m_backgroundTint{};
     MeshSettings m_primaryMesh;
     std::vector<MeshSettings> m_extraMeshes;
@@ -262,7 +265,9 @@ private:
     HMENU m_fileMenu = nullptr;
     HMENU m_editMenu = nullptr;
     HMENU m_sceneMenu = nullptr;
-    HBRUSH m_menuBackground = nullptr;
+    HMENU m_menuRoot = nullptr;
+    HMENU m_windowMenu = nullptr;
+    void OpenToolbarMenu(UINT index);
     HFONT m_editorFont = nullptr;
     HMENU m_graphicsMenu = nullptr;
     HINSTANCE m_instance = nullptr;

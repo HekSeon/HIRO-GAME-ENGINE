@@ -1,0 +1,7 @@
+#pragma once
+
+namespace Hiro
+{
+inline constexpr char BasicVertexShaderSource[] = R"HIRO_HLSL(@HIRO_BASIC_VS@)HIRO_HLSL";
+inline constexpr char BasicPixelShaderSource[] = R"HIRO_HLSL(@HIRO_BASIC_PS@)HIRO_HLSL";
+}
