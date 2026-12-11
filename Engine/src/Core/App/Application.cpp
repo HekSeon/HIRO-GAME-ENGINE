@@ -131,7 +131,7 @@ bool HighContrastEnabled()
         (settings.dwFlags & HCF_HIGHCONTRASTON);
 }
 
-bool AddScriptIcon(HIMAGELIST icons, int size, const wchar_t* label, COLORREF color)
+bool AddAssetTypeIcon(HIMAGELIST icons, int size, const wchar_t* label, COLORREF color)
 {
     const HDC screen = GetDC(nullptr);
     if (!screen)
@@ -192,6 +192,8 @@ int AssetFileIcon(const std::filesystem::path& path)
     std::ranges::transform(extension, extension.begin(), [](wchar_t c) { return std::towlower(c); });
     if (extension == L".cs")
         return 3;
+    if (extension == L".bmp")
+        return 4;
     if (extension == L".cpp" || extension == L".cc" || extension == L".cxx" ||
         extension == L".h" || extension == L".hh" || extension == L".hpp" || extension == L".hxx" || extension == L".inl")
         return 2;
@@ -1477,9 +1479,11 @@ bool Application::CreateAssetsPanel()
             if (loaded)
                 DestroyIcon(icon.hIcon);
         }
-        if (!AddScriptIcon(icons, size, L"C++", EditorAccent))
+        if (!AddAssetTypeIcon(icons, size, L"C++", EditorAccent))
             ImageList_AddIcon(icons, LoadIconW(nullptr, IDI_APPLICATION));
-        if (!AddScriptIcon(icons, size, L"C#", RGB(166, 156, 255)))
+        if (!AddAssetTypeIcon(icons, size, L"C#", RGB(166, 156, 255)))
+            ImageList_AddIcon(icons, LoadIconW(nullptr, IDI_APPLICATION));
+        if (!AddAssetTypeIcon(icons, size, L"IMG", RGB(125, 211, 179)))
             ImageList_AddIcon(icons, LoadIconW(nullptr, IDI_APPLICATION));
         ListView_SetImageList(m_assets, icons, useSmallIcons ? LVSIL_SMALL : LVSIL_NORMAL);
     }
@@ -1527,15 +1531,21 @@ void Application::OpenAsset(int index)
         OpenAssetFolder(m_assetFolder / name);
         return;
     }
-    if (AssetFileIcon(name) == 1 || !CheckAssetDirectory())
+    const bool bitmap = _wcsicmp(name.extension().c_str(), L".bmp") == 0;
+    if ((AssetFileIcon(name) == 1 && !bitmap) || !CheckAssetDirectory())
         return;
     const auto path = AssetDirectory() / name;
     const DWORD attributes = GetFileAttributesW(path.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
         return;
-    const auto result = ShellExecuteW(m_window, L"edit", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    const auto result = ShellExecuteW(m_window, bitmap ? L"open" : L"edit", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     if (reinterpret_cast<INT_PTR>(result) > 32)
         return;
+    if (bitmap)
+    {
+        LogError("Could not open the texture in an image viewer.");
+        return;
+    }
     // An unregistered edit verb still has a plain-text editor fallback.
     const auto argument = std::format(L"\"{}\"", path.native());
     const auto fallback = ShellExecuteW(m_window, L"open", L"notepad.exe", argument.c_str(), nullptr, SW_SHOWNORMAL);
@@ -1768,9 +1778,14 @@ void Application::ShowAssetMenu(POINT point)
     const int selected = ListView_GetNextItem(m_assets, -1, LVNI_SELECTED);
     if (IsAssetFolder(selected))
         AppendMenuW(menu, MF_STRING, RenameAssetFolderCommand, L"Rename Folder\tF2");
-    else if (selected >= 0 && static_cast<size_t>(selected) < m_visibleAssets.size() &&
-        AssetFileIcon(m_visibleAssets[selected]) != 1)
-        AppendMenuW(menu, MF_STRING, OpenAssetScript, L"Open Script");
+    else if (selected >= 0 && static_cast<size_t>(selected) < m_visibleAssets.size())
+    {
+        const auto& asset = m_visibleAssets[selected];
+        if (_wcsicmp(asset.extension().c_str(), L".bmp") == 0)
+            AppendMenuW(menu, MF_STRING, OpenAssetScript, L"Open Texture");
+        else if (AssetFileIcon(asset) != 1)
+            AppendMenuW(menu, MF_STRING, OpenAssetScript, L"Open Script");
+    }
     if (const auto script = BindableAssetScript(selected))
     {
         if (script->file.empty())
@@ -3208,7 +3223,8 @@ bool Application::Render(const ClearColor& color, const std::array<float, 2>& ga
         }
     }
     const size_t backgroundCount = m_savedSettings.amberGrove
-        ? DrawAmberGrove(frame, activeCamera, m_extraMeshes.size() + 1, m_playerMesh, m_obstacles, m_goalMesh, m_checkpointMesh)
+        ? DrawAmberGrove(frame, activeCamera, m_extraMeshes.size() + 1, m_playerMesh, m_obstacles, m_goalMesh,
+            m_checkpointMesh, m_projectPath.empty() ? std::filesystem::path{} : m_projectPath.parent_path() / L"Assets")
         : 0;
     if (m_showViewportGrid && !IsPreviewActive())
     {

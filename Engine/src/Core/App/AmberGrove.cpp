@@ -2,15 +2,116 @@
 #include "SceneCollision.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string_view>
 
 namespace Hiro
 {
-size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCount,
-    size_t player, std::uint32_t obstacles, int goal, int checkpoint)
+namespace
 {
-    using Color = std::array<float, 3>;
+using Color = std::array<float, 3>;
+struct TextureRun
+{
+    int row, first, end;
+    Color color;
+};
+struct GroveTexture
+{
+    int width = 0, height = 0;
+    std::vector<TextureRun> runs;
+
+    template<class Draw>
+    bool DrawAt(const Draw& draw, float left, float top, float widthInWorld, float heightInWorld,
+        Color tint = {1, 1, 1}) const
+    {
+        if (!width || !height)
+            return false;
+        const float dx = widthInWorld / width;
+        const float dy = heightInWorld / height;
+        for (const auto& run : runs)
+            draw(left + (run.first + run.end) * 0.5f * dx, top - (run.row + 0.5f) * dy,
+                (run.end - run.first) * dx, dy,
+                {run.color[0] * tint[0], run.color[1] * tint[1], run.color[2] * tint[2]});
+        return true;
+    }
+};
+
+GroveTexture LoadGroveTexture(const std::filesystem::path& path)
+{
+    const auto bitmap = static_cast<HBITMAP>(LoadImageW(nullptr, path.c_str(), IMAGE_BITMAP,
+        0, 0, LR_LOADFROMFILE | LR_CREATEDIBSECTION));
+    if (!bitmap)
+        return {};
+    BITMAP data{};
+    GroveTexture texture;
+    if (GetObjectW(bitmap, sizeof(data), &data) && data.bmWidth > 0 && data.bmWidth <= 256 &&
+        data.bmHeight > 0 && data.bmHeight <= 256)
+    {
+        BITMAPINFO info{};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), data.bmWidth, -data.bmHeight, 1, 32, BI_RGB};
+        std::vector<DWORD> pixels(data.bmWidth * data.bmHeight);
+        const HDC screen = GetDC(nullptr);
+        if (screen && GetDIBits(screen, bitmap, 0, data.bmHeight, pixels.data(), &info, DIB_RGB_COLORS) == data.bmHeight)
+        {
+            texture.width = data.bmWidth;
+            texture.height = data.bmHeight;
+            for (int row = 0; row < texture.height; ++row)
+                for (int first = 0; first < texture.width;)
+                {
+                    const auto* line = pixels.data() + row * texture.width;
+                    const DWORD color = line[first] & 0xffffff;
+                    int end = first + 1;
+                    while (end < texture.width && (line[end] & 0xffffff) == color)
+                        ++end;
+                    if (color != 0xff00ff)
+                        texture.runs.push_back({row, first, end, {
+                            ((color >> 16) & 255) / 255.0f, ((color >> 8) & 255) / 255.0f, (color & 255) / 255.0f}});
+                    first = end;
+                }
+        }
+        if (screen)
+            ReleaseDC(nullptr, screen);
+    }
+    DeleteObject(bitmap);
+    return texture;
+}
+
+const auto& GroveTextures(const std::filesystem::path& assets)
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr std::array filenames{L"Background.bmp", L"Tree.bmp", L"Leaves.bmp", L"Stone.bmp"};
+    static std::filesystem::path activeAssets;
+    static Clock::time_point checked;
+    static std::array<GroveTexture, filenames.size()> textures;
+    static std::array<std::filesystem::file_time_type, filenames.size()> times;
+    const auto now = Clock::now();
+    const bool switched = assets != activeAssets;
+    if (switched || now - checked >= std::chrono::milliseconds(500))
+    {
+        activeAssets = assets;
+        checked = now;
+        for (size_t index = 0; index < filenames.size(); ++index)
+        {
+            const auto path = assets / L"Textures" / filenames[index];
+            std::error_code error;
+            const auto time = assets.empty() ? (std::filesystem::file_time_type::min)() :
+                std::filesystem::last_write_time(path, error);
+            if (switched || time != times[index])
+            {
+                times[index] = time;
+                textures[index] = error || assets.empty() ? GroveTexture{} : LoadGroveTexture(path);
+            }
+        }
+    }
+    return textures;
+}
+}
+
+size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCount,
+    size_t player, std::uint32_t obstacles, int goal, int checkpoint, const std::filesystem::path& assets)
+{
+    const auto& [background, tree, foliage, wall] = GroveTextures(assets);
     std::vector<MeshDraw> art;
     art.reserve(frame.meshes.size() + 1800);
     const auto rectangle = [&](float x, float y, float width, float height, Color color, float angle = 0.0f)
@@ -45,21 +146,24 @@ size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCo
             }
         }
     };
-    for (int band = 0; band < 14; ++band)
+    if (!background.DrawAt(backdrop, -2.0f, 1.35f, 4.0f, 2.45f))
     {
-        const float light = band / 13.0f;
-        backdrop(0.0f, -0.98f + band * 0.17f, 4.0f, 0.171f,
-            {0.048f + light * 0.12f, 0.15f + light * 0.25f, 0.17f + light * 0.22f});
-    }
-    for (int col = 0; col < 29; ++col)
-    {
-        const float x = (col - 14) * 0.12f;
-        const float height = 1.15f + ((col * 7 + col / 3) % 9) * 0.09f;
-        const float tone = (col * 13 % 7) * 0.008f;
-        backdrop(x, -1.02f + height / 2, 0.121f, height, {0.11f + tone, 0.30f + tone, 0.29f + tone});
-        backdrop(x - 0.041f, -1.02f + height / 2, 0.022f, height, {0.16f + tone, 0.36f + tone, 0.34f + tone});
-        const float ridge = 0.45f + ((col * 11 + col / 4) % 8) * 0.08f;
-        backdrop(x, -1.05f + ridge / 2, 0.121f, ridge, {0.07f, 0.23f, 0.24f});
+        for (int band = 0; band < 14; ++band)
+        {
+            const float light = band / 13.0f;
+            backdrop(0.0f, -0.98f + band * 0.17f, 4.0f, 0.171f,
+                {0.048f + light * 0.12f, 0.15f + light * 0.25f, 0.17f + light * 0.22f});
+        }
+        for (int col = 0; col < 29; ++col)
+        {
+            const float x = (col - 14) * 0.12f;
+            const float height = 1.15f + ((col * 7 + col / 3) % 9) * 0.09f;
+            const float tone = (col * 13 % 7) * 0.008f;
+            backdrop(x, -1.02f + height / 2, 0.121f, height, {0.11f + tone, 0.30f + tone, 0.29f + tone});
+            backdrop(x - 0.041f, -1.02f + height / 2, 0.022f, height, {0.16f + tone, 0.36f + tone, 0.34f + tone});
+            const float ridge = 0.45f + ((col * 11 + col / 4) % 8) * 0.08f;
+            backdrop(x, -1.05f + ridge / 2, 0.121f, ridge, {0.07f, 0.23f, 0.24f});
+        }
     }
     // Distant ruined arches are built from horizontal stone courses.
     for (int arch = 0; arch < 4; ++arch)
@@ -111,22 +215,25 @@ size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCo
             }
         }
     }
-    for (int branch = 0; branch < 18; ++branch)
+    if (!tree.DrawAt(backdrop, -1.20f, 0.95f, 0.75f, 1.78f))
     {
-        const float x = -1.07f + branch * 0.029f;
-        const float y = 0.03f + branch * 0.043f;
-        const float height = 1.44f - branch * 0.073f;
-        backdrop(x, y, 0.107f, height, {0.19f, 0.12f, 0.12f});
-        backdrop(x + 0.022f, y + height * 0.06f, 0.011f, height * 0.79f, {0.31f, 0.18f, 0.11f});
-    }
-    for (int grain = 0; grain < 44; ++grain)
-    {
-        const float depth = grain / 43.0f;
-        const float y = -0.65f + depth * 1.39f;
-        const float x = -1.01f + depth * depth * 0.42f + ((grain * 23 % 15) - 7) * 0.015f;
-        const float shade = (grain * 11 % 7) * 0.022f;
-        backdrop(x, y, 0.018f + shade * 0.12f, 0.039f + shade * 0.36f,
-            {0.24f + shade, 0.14f + shade * 0.62f, 0.11f + shade * 0.28f});
+        for (int branch = 0; branch < 18; ++branch)
+        {
+            const float x = -1.07f + branch * 0.029f;
+            const float y = 0.03f + branch * 0.043f;
+            const float height = 1.44f - branch * 0.073f;
+            backdrop(x, y, 0.107f, height, {0.19f, 0.12f, 0.12f});
+            backdrop(x + 0.022f, y + height * 0.06f, 0.011f, height * 0.79f, {0.31f, 0.18f, 0.11f});
+        }
+        for (int grain = 0; grain < 44; ++grain)
+        {
+            const float depth = grain / 43.0f;
+            const float y = -0.65f + depth * 1.39f;
+            const float x = -1.01f + depth * depth * 0.42f + ((grain * 23 % 15) - 7) * 0.015f;
+            const float shade = (grain * 11 % 7) * 0.022f;
+            backdrop(x, y, 0.018f + shade * 0.12f, 0.039f + shade * 0.36f,
+                {0.24f + shade, 0.14f + shade * 0.62f, 0.11f + shade * 0.28f});
+        }
     }
     constexpr Color leaves[]{{0.48f, 0.24f, 0.11f}, {0.74f, 0.39f, 0.12f},
         {0.94f, 0.62f, 0.15f}, {1.0f, 0.80f, 0.30f}};
@@ -138,7 +245,9 @@ size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCo
     {
         const float x = -1.30f + cluster * 0.074f;
         const float y = 1.08f - (cluster * 7 % 6) * 0.047f;
-        stamp(backdrop, x, y, 0.021f + (cluster % 4) * 0.003f, canopy, leaves);
+        const float pixel = 0.021f + (cluster % 4) * 0.003f;
+        if (!foliage.DrawAt(backdrop, x, y, pixel * 12, pixel * canopy.size()))
+            stamp(backdrop, x, y, pixel, canopy, leaves);
     }
     for (int speck = 0; speck < 27; ++speck)
     {
@@ -150,7 +259,9 @@ size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCo
     {
         const float x = -1.18f + (cluster * 37 % 173) * 0.014f;
         const float y = cluster % 3 == 0 ? 0.91f : -0.80f - (cluster % 5) * 0.035f;
-        stamp(backdrop, x, y, 0.011f + (cluster % 4) * 0.002f, canopy, leaves);
+        const float pixel = 0.011f + (cluster % 4) * 0.002f;
+        if (!foliage.DrawAt(backdrop, x, y, pixel * 12, pixel * canopy.size()))
+            stamp(backdrop, x, y, pixel, canopy, leaves);
     }
     constexpr std::array fern{
         ".....2......", "....22..2...", "..2..222....", "...212......",
@@ -193,7 +304,7 @@ size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCo
                 {
                     const float left = bounds.low[0] + (column + (row % 2) * 0.5f) * cellWidth;
                     const float shade = ((column + 1) * 11 % 7) * 0.009f - row * 0.025f;
-                    const auto drawStone = [&](float centerX, float centerY, float runWidth, float, Color color)
+                    const auto drawStone = [&](float centerX, float centerY, float runWidth, float runHeight, Color color)
                     {
                         const float low = (std::max)(bounds.low[0], centerX - runWidth * 0.5f);
                         const float high = (std::min)(bounds.high[0], centerX + runWidth * 0.5f);
@@ -203,9 +314,10 @@ size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCo
                         for (auto& channel : color)
                             channel += shade;
                         rectangle((low + high) * 0.5f, top - rowPosition * cellHeight,
-                            high - low, cellHeight / stone.size(), color);
+                            high - low, cellHeight * runHeight / cellWidth, color);
                     };
-                    stamp(drawStone, left, top, cellWidth / stone.size(), stone, stoneShades);
+                    if (!wall.DrawAt(drawStone, left, top, cellWidth, cellWidth))
+                        stamp(drawStone, left, top, cellWidth / stone.size(), stone, stoneShades);
                 }
             }
             rectangle(x, bounds.high[1] - height * 0.065f, width, height * 0.13f, {0.78f, 0.56f, 0.16f});

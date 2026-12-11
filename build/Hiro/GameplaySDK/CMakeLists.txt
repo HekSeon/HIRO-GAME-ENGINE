@@ -93,6 +93,7 @@ set(sample_assets
     SamplePlatformer/Assets/Goal.cpp SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cs
     SamplePlatformer/Assets/GrovePlayer.cpp SamplePlatformer/Assets/GroveCheckpoint.cs)
 install(FILES ${sample_assets} DESTINATION Projects/SamplePlatformer/Assets)
+install(DIRECTORY SamplePlatformer/Assets/Textures DESTINATION Projects/SamplePlatformer/Assets)
 # Installed editors use this build tree to rebuild gameplay without the original checkout.
 install(FILES CMakeLists.txt DESTINATION GameplaySDK)
 install(DIRECTORY Engine cmake Game DESTINATION GameplaySDK

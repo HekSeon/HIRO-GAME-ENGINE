@@ -521,7 +521,8 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         Hiro::ApplyCamera(frame, camera);
         if (options.project.amberGrove)
             Hiro::DrawAmberGrove(frame, camera, frame.meshes.size(), options.project.playerMesh,
-                options.project.obstacleMask, options.project.goalMesh, options.project.checkpointMesh);
+                options.project.obstacleMask, options.project.goalMesh, options.project.checkpointMesh,
+                options.projectPath.empty() ? std::filesystem::path{} : options.projectPath.parent_path() / L"Assets");
         return renderer->Render(frame);
     };
 

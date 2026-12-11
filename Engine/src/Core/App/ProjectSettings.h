@@ -87,7 +87,7 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
 bool IsValidMeshName(const std::wstring& name);
 void ApplyCamera(SceneFrame& frame, const Camera2D& camera);
 size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCount,
-    size_t player, std::uint32_t obstacles, int goal, int checkpoint);
+    size_t player, std::uint32_t obstacles, int goal, int checkpoint, const std::filesystem::path& assets);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     const MeshSettings& primary,

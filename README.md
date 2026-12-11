@@ -1,20 +1,22 @@
 # Hiro v1.0.0
 
-Hiro, C++ ve C# betiklerini aynı sahnede çalıştıran bir Windows 2D oyun motoru ve editörüdür.
+Hiro is a Windows 2D game engine and editor that runs C++ and C# scripts in the same scene.
 
-![Hiro editöründe Amber Grove örnek sahnesi](design/hiro-editor.png)
+![The Amber Grove sample scene in the Hiro editor](design/hiro-editor.png)
 
-## Windows paketi
+## Windows package
 
-1. `build/Hiro/HIROEngine.exe` dosyasını açın.
-2. **Proje seçin** penceresinden `Projects/SamplePlatformer/Sample.hero` dosyasını seçin. Hiro editörü seçtiğiniz projeyle açılır. Seçici `.hiro` projelerini de kabul eder.
-3. Editörde **Play** düğmesine basın. Örneği doğrudan oyun olarak açmak için aynı klasördeki `HiroSample.exe` dosyasını kullanın.
+1. Open `HIROEngine.exe` from the package folder at `build/Hiro`.
+2. In the project picker labeled **Proje seçin** (Select a project), open `Projects/SamplePlatformer/Sample.hero`. The picker also accepts `.hiro` projects.
+3. Press **Play** in the editor. To launch the sample as a standalone game, open `HiroSample.exe` from the package folder.
 
-Örnekte **A/D** veya **Sol/Sağ** ile hareket edin, **Space** ile zıplayın ve **R** ile yeniden başlayın. C++ karakteri hareket ettirir. C# hedefe ulaşıldığında çalışan davranışı sağlar.
+Use **A/D** or **Left/Right** to move, **Space** to jump, and **R** to restart. C++ handles player movement, and C# runs the goal behavior.
 
-Paketin DLL ve proje klasörlerini EXE dosyalarıyla birlikte tutun. Paket Windows x64 ve .NET 10 x64 kullanır. Betikleri editörden yeniden derlemek için Visual Studio C++ araçları, Windows SDK 10.0.26100.0, CMake, Ninja ve .NET 10 SDK gerekir.
+In **Assets → Textures**, open the Amber Grove background, tree, foliage, and platform stone bitmaps. Save edits to the same BMP files to see them in the scene. The sample accepts bitmaps up to 256 × 256 pixels and treats pure magenta as transparent.
 
-Mevcut bir CMake derlemesinden paketi oluşturmak için `cmake --install <derleme-dizini> --prefix build/Hiro` komutunu çalıştırın. Kaynak depodan örneği açmak için aşağıdaki komutu kullanın.
+Keep the package DLLs and project folders alongside the executables. The package requires Windows x64 and .NET 10 x64. To rebuild scripts in the editor, install the Visual Studio C++ tools, Windows SDK 10.0.26100.0, CMake, Ninja, and the .NET 10 SDK.
+
+To install the package from an existing CMake build, run `cmake --install <build-directory> --prefix build/Hiro`. To open the sample from the source checkout, run the following command with the engine executable available.
 
 ```powershell
 .\HIROEngine.exe --editor --project SamplePlatformer/MixedPlatformer.hiro
