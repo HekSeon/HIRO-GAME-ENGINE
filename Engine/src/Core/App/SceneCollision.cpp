@@ -81,4 +81,19 @@ bool ReachedSceneGoal(const SceneFrame& frame, size_t player, int goal, const st
     }
     return true;
 }
+
+std::optional<std::array<float, 2>> TouchCheckpoint(const SceneFrame& frame, size_t player,
+    int checkpoint, const std::array<float, 2>& movement)
+{
+    if (checkpoint < 0)
+        return std::nullopt;
+    const auto body = GetMeshBounds(frame.meshes[player]);
+    const auto platform = GetMeshBounds(frame.meshes[checkpoint]);
+    const float foot = body.low[1] + movement[1];
+    if (std::abs(foot - platform.high[1]) > 0.002f ||
+        body.high[0] + movement[0] <= platform.low[0] || body.low[0] + movement[0] >= platform.high[0])
+        return std::nullopt;
+    return std::array{(platform.low[0] + platform.high[0] - body.low[0] - body.high[0]) / 2.0f,
+        platform.high[1] - body.low[1]};
+}
 }

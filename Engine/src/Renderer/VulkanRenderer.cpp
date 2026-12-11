@@ -472,7 +472,7 @@ bool VulkanRenderer::Render(const SceneFrame& frame)
     for (const auto& mesh : frame.meshes)
     {
         const float properties[]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation,
-            mesh.tint[0], mesh.tint[1], mesh.tint[2], 0.0f};
+            mesh.tint[0], mesh.tint[1], mesh.tint[2], mesh.verticalAspect};
         static_assert(sizeof(properties) == DrawPropertyBytes);
         vkCmdPushConstants(m_commands, m_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(properties), properties);
         const auto range = GetMeshRange(mesh.shape);

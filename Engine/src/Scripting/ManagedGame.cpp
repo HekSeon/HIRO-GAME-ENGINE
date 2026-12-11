@@ -104,7 +104,7 @@ bool ManagedGame::Initialize()
 
 bool ManagedGame::Reload(const std::filesystem::path& assembly)
 {
-    void* entries[5]{};
+    void* entries[6]{};
     if (!m_reload(assembly.c_str(), WriteManagedLog, entries))
         return false;
     m_update = reinterpret_cast<UpdateFunction>(entries[0]);
@@ -112,6 +112,7 @@ bool ManagedGame::Reload(const std::filesystem::path& assembly)
     m_updateCamera = reinterpret_cast<CameraFunction>(entries[2]);
     m_updatePlayer = reinterpret_cast<PlayerFunction>(entries[3]);
     m_onGoalReached = reinterpret_cast<GoalFunction>(entries[4]);
+    m_beginComponent = reinterpret_cast<ComponentFunction>(entries[5]);
     return true;
 }
 

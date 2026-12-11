@@ -32,7 +32,7 @@ $sample = Join-Path $PSScriptRoot '../SamplePlatformer'
 $projectName = (Split-Path -Leaf $fixture) + '.hiro'
 $project = Join-Path $fixture $projectName
 Copy-Item (Join-Path $sample 'MixedPlatformer.hiro') $project
-foreach ($source in @('Player.cpp', 'Player.h', 'Goal.cs')) {
+foreach ($source in @('Player.cpp', 'Player.h', 'Goal.cs', 'GrovePlayer.cpp', 'GroveCheckpoint.cs')) {
     Copy-Item (Join-Path $sample "Assets/$source") $assets
 }
 $player = Join-Path $assets 'Player.cpp'
@@ -94,6 +94,10 @@ try {
     [IO.File]::WriteAllText($goal, $managed)
     Send-Command 100
     Wait-For 'successful reload and Play' { Has-Log '[INFO] Play started.' }
+    Wait-For 'native component BeginPlay' { Has-Log '[INFO] Native component started on the grove player.' }
+    Wait-For 'managed component BeginPlay' { Has-Log '[INFO] Managed component started on the grove checkpoint.' }
+    Wait-For 'C++ component setting' { Has-Log '[INFO] Native component value: 7' }
+    Wait-For 'C# component setting' { Has-Log '[INFO] Managed component value: 12' }
     if ((Read-Status 202) -notlike 'Build succeeded*') { throw 'Expected a fresh build.' }
     # Let the player settle onto the start platform before the first jump.
     Start-Sleep -Milliseconds 450
@@ -106,6 +110,10 @@ try {
         Start-Sleep -Milliseconds 400
     }
     Wait-For 'the updated C# Goal message' { Has-Log '[INFO] Mixed reload test reached the goal!' }
+    Wait-For 'the restart hint in Console' { Has-Log '[INFO] Goal reached! Press R to restart.' }
+    if ([HiroPlayTest]::FindWindow('HiroEditorWindow', "Hiro | $projectName") -ne $window) {
+        throw 'Goal completion changed the editor title or window.'
+    }
     $bounds = New-Object HiroPlayTest+Rect
     [void][HiroPlayTest]::GetWindowRect($window, [ref]$bounds)
     $bitmap = [Drawing.Bitmap]::new($bounds.Right - $bounds.Left, $bounds.Bottom - $bounds.Top)

@@ -197,15 +197,36 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
 #endif
         return offset;
     };
+    const auto beginComponents = [&](const Hiro::SceneScripts& scripts)
+    {
+        for (unsigned index = 0; index < scripts.size(); ++index)
+        {
+            for (const auto& [file, value] : scripts[index])
+            {
+                const auto name = file.substr(0, file.rfind('.'));
+                bool started = false;
+                if (file.ends_with(".cpp"))
+                    started = nativePlayer.BeginComponent(name, index, value);
+#ifdef HIRO_ENABLE_CSHARP
+                else
+                    started = managedGame.BeginComponent(std::wstring(name.begin(), name.end()).c_str(), index, value);
+#endif
+                if (!started)
+                    Hiro::LogWarning(std::format("Could not start component {} on object {}.", file, index).c_str());
+            }
+        }
+    };
     std::array<float, 2> offset{};
     float previousElapsed = 0.0f;
     float platformerVerticalSpeed = 0.0f;
     bool jumpHeld = false;
     bool reachedGoal = false;
+    std::optional<std::array<float, 2>> checkpointSpawn;
     const auto resetMovement = [&]
     {
         offset = {};
         reachedGoal = false;
+        checkpointSpawn.reset();
         previousElapsed = 0.0f;
         platformerVerticalSpeed = 0.0f;
         jumpHeld = false;
@@ -213,7 +234,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     };
     const auto updateMovement = [&](float elapsed, bool focused, float speed, bool platformer, [[maybe_unused]] bool managedPlayer,
         bool hasPlayerScript, Hiro::GoalScript goalScript, const Hiro::PlayerControls& controls,
-        const auto& resolve, const auto& atGoal)
+        const auto& resolve, const auto& atGoal, const auto& atCheckpoint, const auto& atWorldFloor)
     {
         if (elapsed == 0.0f || elapsed < previousElapsed)
         {
@@ -248,6 +269,18 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
                 const std::array desired{offset[0] + step.horizontalOffset, offset[1] + step.verticalSpeed * delta};
                 offset = resolve(offset, desired);
                 platformerVerticalSpeed = offset[1] == desired[1] ? step.verticalSpeed : 0.0f;
+                if (!checkpointSpawn && platformerVerticalSpeed <= 0.0f)
+                {
+                    checkpointSpawn = atCheckpoint(offset);
+                    if (checkpointSpawn)
+                        Hiro::LogInfo("Checkpoint reached.");
+                }
+                if (checkpointSpawn && offset[1] < (*checkpointSpawn)[1] - 0.002f && atWorldFloor(offset[1]))
+                {
+                    offset = *checkpointSpawn;
+                    platformerVerticalSpeed = 0.0f;
+                    Hiro::LogInfo("Respawned at checkpoint.");
+                }
             }
             else if (!platformer)
                 offset = resolve(offset, advanceMovement(offset, horizontal, vertical, delta * speed));
@@ -309,6 +342,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         editor.Show(showCommand);
         if (options.playOnStart)
             editor.StartReloadedPreview();
+        bool componentsStarted = false;
         return RunFrames([&] { return editor.IsEditorMinimized(); },
             [&]
             {
@@ -316,13 +350,23 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
                 {
                     editor.RestartPreview();
                     resetMovement();
+                    componentsStarted = false;
+                }
+                if (!editor.IsPreviewActive())
+                    componentsStarted = false;
+                if (editor.IsPlaying() && !componentsStarted)
+                {
+                    beginComponents(editor.ComponentScripts());
+                    componentsStarted = true;
                 }
                 const float elapsed = editor.ElapsedSeconds();
                 const auto movement = updateMovement(elapsed, editor.IsPlaying(), editor.PlayerSpeedMultiplier(),
                     editor.IsPlatformer(), editor.UsesManagedPlayer(), editor.HasPlayerScript(),
                     editor.GoalScriptBinding(), editor.PlatformerControls(),
                     [&](const auto& current, const auto& desired) { return editor.ResolveMovement(current, desired); },
-                    [&](const auto& position) { return editor.HasReachedGoal(position); });
+                    [&](const auto& position) { return editor.HasReachedGoal(position); },
+                    [&](const auto& position) { return editor.CheckpointAt(position); },
+                    [&](float verticalOffset) { return editor.IsAtWorldFloor(verticalOffset); });
                 editor.ShowGoalResult(reachedGoal);
                 const auto camera = editor.IsPreviewActive() ?
                     updateCamera(editor.ProjectCamera(), elapsed) : editor.ProjectCamera();
@@ -392,7 +436,11 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             primary, options.project.extraMeshes);
         for (size_t axis = 0; axis < movement.size(); ++axis)
             frame.meshes[options.project.playerMesh].meshPosition[axis] += movement[axis];
-        Hiro::ApplyCamera(frame, updateCamera(options.project.camera, elapsedSeconds));
+        const auto camera = updateCamera(options.project.camera, elapsedSeconds);
+        Hiro::ApplyCamera(frame, camera);
+        if (options.project.amberGrove)
+            Hiro::DrawAmberGrove(frame, camera, frame.meshes.size(), options.project.playerMesh,
+                options.project.obstacleMask, options.project.goalMesh, options.project.checkpointMesh);
         return renderer->Render(frame);
     };
 
@@ -405,6 +453,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
     }
 
     ShowWindow(window, showCommand);
+    beginComponents(options.project.componentScripts);
     auto startedAt = std::chrono::steady_clock::now();
     bool resultShown = false;
     const int result = RunFrames([&] { return IsIconic(window) != FALSE; }, [&]
@@ -413,6 +462,7 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
         {
             startedAt = std::chrono::steady_clock::now();
             resetMovement();
+            beginComponents(options.project.componentScripts);
         }
         const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - startedAt);
         const auto movement = updateMovement(elapsed.count(), true, options.project.playerSpeedPercent / 100.0f,
@@ -421,6 +471,12 @@ int RunEngine(HINSTANCE instance, int showCommand, const LaunchOptions& options)
             resolve, [&](const auto& position)
         {
             return Hiro::ReachedSceneGoal(collisionScene, options.project.playerMesh, options.project.goalMesh, position);
+        }, [&](const auto& position)
+        {
+            return Hiro::TouchCheckpoint(collisionScene, options.project.playerMesh, options.project.checkpointMesh, position);
+        }, [&](float verticalOffset)
+        {
+            return Hiro::GetMeshBounds(collisionScene.meshes[options.project.playerMesh]).low[1] + verticalOffset <= -0.999f;
         });
         if (resultShown != reachedGoal)
         {

@@ -32,6 +32,7 @@ public:
     bool UsesManagedPlayer() const { return m_managedPlayer; }
     bool HasPlayerScript() const { return !m_playerScriptRemoved; }
     GoalScript GoalScriptBinding() const { return m_goalScript; }
+    const SceneScripts& ComponentScripts() const { return m_componentScripts; }
     bool HasPlayerFieldFocus() const;
     const PlayerControls& PlatformerControls() const { return m_playerControls; }
     bool IsPreviewActive() const;
@@ -42,6 +43,8 @@ public:
     std::array<float, 2> ResolveMovement(const std::array<float, 2>& current,
         const std::array<float, 2>& desired) const;
     bool HasReachedGoal(const std::array<float, 2>& offset) const;
+    std::optional<std::array<float, 2>> CheckpointAt(const std::array<float, 2>& offset) const;
+    bool IsAtWorldFloor(float verticalOffset) const;
     bool TestPreviewControls();
 
 private:
@@ -57,10 +60,11 @@ private:
     bool CheckAssetDirectory(bool createRoot = false) const;
     void OpenAsset(int index);
     void OpenAssetFolder(const std::filesystem::path& fragment);
-    bool IsPlayerDropTarget(POINT point) const;
-    struct AssetScript { bool goal; bool managed; };
+    size_t ScriptDropTarget(POINT point) const;
+    struct AssetScript { bool goal; bool managed; std::string file; };
     std::optional<AssetScript> BindableAssetScript(int index) const;
-    void AssignAssetScript(AssetScript script);
+    bool CanAttachComponent(size_t selection, const std::string& file) const;
+    void AssignAssetScript(const AssetScript& script, size_t selection = 0);
     size_t MeshAtViewportPoint(POINT cursor) const;
     void ShowScriptDropHint(bool valid);
     bool HandlePlayerScriptDrag(UINT message, LPARAM lParam);
@@ -110,8 +114,11 @@ private:
     void ReadInspectorValues();
     void ApplyInspectorNumber(std::size_t index);
     void ShowInspectorSelection();
+    void RefreshComponentValue();
+    void ApplyComponentValue();
     void SetSelectedTint(COLORREF tint);
     void RefreshSceneList();
+    bool ToggleSceneGroup();
     void SyncSceneListSelection();
     MeshSettings& SelectedMesh();
     struct SceneEdit
@@ -122,9 +129,11 @@ private:
         size_t player;
         std::uint32_t obstacles;
         int goal;
+        int checkpoint;
         bool managedPlayer;
         bool playerScriptRemoved;
         GoalScript goalScript;
+        SceneScripts componentScripts;
         bool operator==(const SceneEdit&) const = default;
     };
     SceneEdit CurrentSceneEdit() const;
@@ -139,9 +148,10 @@ private:
     void LoadPanelLayout();
     void ResetPanelLayout();
     void SavePanelLayout() const;
-    enum class PanelDivider { None, Scene, Inspector, Assets, Bottom };
+    enum class PanelDivider { None, Scene, Inspector, Assets, AssetFolders, Bottom };
     PanelDivider DividerAt(POINT point) const;
     int AssetsPanelWidth(int clientWidth) const;
+    int AssetFoldersDivider(int clientWidth) const;
     int BottomPanelHeight(int clientHeight) const;
     bool HandlePanelResize(UINT message, LPARAM lParam);
 
@@ -179,6 +189,7 @@ private:
     int m_sceneWidth{};
     int m_inspectorWidth{};
     int m_assetsWidth{};
+    int m_assetFoldersDivider{};
     int m_bottomPanelHeight{};
     int m_dividerGrabOffset = 0;
     HWND m_assets = nullptr;
@@ -194,6 +205,10 @@ private:
     HWND m_nameField = nullptr;
     HWND m_renameButton = nullptr;
     HWND m_inspectorTitle = nullptr;
+    HWND m_transformHeading = nullptr;
+    HWND m_addComponent = nullptr;
+    HWND m_componentChoice = nullptr;
+    HWND m_componentValue = nullptr;
     HWND m_inspectorReset = nullptr;
     HWND m_inspectorTint = nullptr;
     std::array<COLORREF, 16> m_customColors{};
@@ -208,6 +223,7 @@ private:
     int m_keyCapture = -1;
     std::optional<AssetScript> m_draggedPlayerScript;
     size_t m_sceneSelection = 0;
+    bool m_platformsExpanded = true;
     std::deque<SceneEdit> m_undo;
     std::deque<SceneEdit> m_redo;
     std::optional<SceneEdit> m_sliderEdit;
@@ -231,11 +247,13 @@ private:
     size_t m_playerMesh = 0;
     std::uint32_t m_obstacles = 0;
     int m_goalMesh = -1;
+    int m_checkpointMesh = -1;
     std::filesystem::path m_projectPath;
     ProjectSettings m_savedSettings;
     bool m_managedPlayer = false;
     bool m_playerScriptRemoved = false;
     GoalScript m_goalScript = GoalScript::FollowPlayer;
+    SceneScripts m_componentScripts;
     PlayerControls m_playerControls;
     Camera2D m_camera;
     int m_playerSpeedPercent = 100;
@@ -243,6 +261,9 @@ private:
     HMENU m_speedMenu = nullptr;
     HMENU m_fileMenu = nullptr;
     HMENU m_editMenu = nullptr;
+    HMENU m_sceneMenu = nullptr;
+    HBRUSH m_menuBackground = nullptr;
+    HFONT m_editorFont = nullptr;
     HMENU m_graphicsMenu = nullptr;
     HINSTANCE m_instance = nullptr;
     std::unique_ptr<RenderBackend> m_renderer;

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace Hiro
 {
@@ -38,6 +39,15 @@ struct PlayerControls
 };
 
 enum class GoalScript { FollowPlayer, Native, Managed, None };
+struct ComponentScript
+{
+    std::string file;
+    int value = 0;
+    bool operator==(const ComponentScript&) const = default;
+};
+inline constexpr int ComponentValueLimit = 1000000;
+using SceneScripts = std::array<std::vector<ComponentScript>, MaxSceneMeshes>;
+bool IsComponentScript(std::string_view file);
 
 inline bool IsPlayerKey(int key)
 {
@@ -65,6 +75,9 @@ struct ProjectSettings
     PlayerControls playerControls;
     bool playerScriptRemoved = false;
     GoalScript goalScript = GoalScript::FollowPlayer;
+    bool amberGrove = false;
+    int checkpointMesh = -1;
+    SceneScripts componentScripts;
     bool operator==(const ProjectSettings&) const = default;
 };
 
@@ -72,6 +85,8 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings);
 bool SaveProject(const std::filesystem::path& path, const ProjectSettings& settings, bool replaceExisting = true);
 bool IsValidMeshName(const std::wstring& name);
 void ApplyCamera(SceneFrame& frame, const Camera2D& camera);
+size_t DrawAmberGrove(SceneFrame& frame, const Camera2D& camera, size_t objectCount,
+    size_t player, std::uint32_t obstacles, int goal, int checkpoint);
 ClearColor ApplyBackgroundTint(ClearColor color, const std::array<int, 3>& tint);
 SceneFrame BuildSceneFrame(ClearColor color, const std::array<int, 3>& tint,
     const MeshSettings& primary,

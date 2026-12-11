@@ -42,7 +42,13 @@ inline constexpr PreviewVertex PreviewVertices[]{
     {{ 1.0f, -0.024f}, {1.0f, 1.0f, 1.0f}},
     {{-1.0f,  0.024f}, {1.0f, 1.0f, 1.0f}},
     {{ 1.0f, -0.024f}, {1.0f, 1.0f, 1.0f}},
-    {{-1.0f, -0.024f}, {1.0f, 1.0f, 1.0f}}
+    {{-1.0f, -0.024f}, {1.0f, 1.0f, 1.0f}},
+    {{-1.0f,  1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 1.0f,  1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-1.0f,  1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{ 1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}},
+    {{-1.0f, -1.0f}, {1.0f, 1.0f, 1.0f}}
 };
 
 struct MeshRange { UINT first; UINT count; };
@@ -54,6 +60,7 @@ inline constexpr MeshRange GetMeshRange(MeshShape shape)
     case MeshShape::EditorLine: return {9, 6};
     case MeshShape::EditorArrow: return {15, 9};
     case MeshShape::EditorOutline: return {24, 6};
+    case MeshShape::ArtRectangle: return {30, 6};
     default: return {0, 3};
     }
 }

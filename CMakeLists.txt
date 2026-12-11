@@ -87,20 +87,18 @@ install(FILES LICENSE README.md DESTINATION .)
 install(FILES Game/ObstacleCourse.hiro DESTINATION Projects)
 install(FILES SamplePlatformer/MixedPlatformer.hiro SamplePlatformer/Sample.hiro DESTINATION Projects/SamplePlatformer)
 # Keep the example self-contained without packaging unrelated local Assets.
-install(FILES
+set(sample_assets
     SamplePlatformer/Assets/Player.cpp SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cs
     SamplePlatformer/Assets/Goal.cpp SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cs
-    DESTINATION Projects/SamplePlatformer/Assets)
+    SamplePlatformer/Assets/GrovePlayer.cpp SamplePlatformer/Assets/GroveCheckpoint.cs)
+install(FILES ${sample_assets} DESTINATION Projects/SamplePlatformer/Assets)
 # Installed editors use this build tree to rebuild gameplay without the original checkout.
 install(FILES CMakeLists.txt DESTINATION GameplaySDK)
 install(DIRECTORY Engine cmake Game DESTINATION GameplaySDK
     PATTERN "bin" EXCLUDE PATTERN "obj" EXCLUDE)
 install(FILES SamplePlatformer/Sample.hiro SamplePlatformer/MixedPlatformer.hiro
     DESTINATION GameplaySDK/SamplePlatformer)
-install(FILES
-    SamplePlatformer/Assets/Player.cpp SamplePlatformer/Assets/Player.h SamplePlatformer/Assets/Player.cs
-    SamplePlatformer/Assets/Goal.cpp SamplePlatformer/Assets/Goal.h SamplePlatformer/Assets/Goal.cs
-    DESTINATION GameplaySDK/SamplePlatformer/Assets)
+install(FILES ${sample_assets} DESTINATION GameplaySDK/SamplePlatformer/Assets)
 
 include(CTest)
 if(HIRO_ENABLE_CSHARP)

@@ -92,8 +92,9 @@ bool OpenGLRenderer::Render(const SceneFrame& frame)
         {
             const auto& vertex = PreviewVertices[index];
             glColor3f(vertex.color[0] * mesh.tint[0], vertex.color[1] * mesh.tint[1], vertex.color[2] * mesh.tint[2]);
-            glVertex2f(cosine * vertex.position[0] - sine * vertex.position[1] + mesh.meshPosition[0],
-                sine * vertex.position[0] + cosine * vertex.position[1] + mesh.meshPosition[1]);
+            const float y = vertex.position[1] * mesh.verticalAspect;
+            glVertex2f(cosine * vertex.position[0] - sine * y + mesh.meshPosition[0],
+                sine * vertex.position[0] + cosine * y + mesh.meshPosition[1]);
         }
     }
     glEnd();

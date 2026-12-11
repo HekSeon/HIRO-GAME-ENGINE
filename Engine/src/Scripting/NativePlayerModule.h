@@ -5,6 +5,7 @@
 #include <Hiro/Camera2D.h>
 
 #include <filesystem>
+#include <string_view>
 #include <windows.h>
 
 namespace Hiro
@@ -20,6 +21,7 @@ public:
     bool Load(const std::filesystem::path& library);
     bool Reload(const std::filesystem::path& library);
     void OnGoalReached() const;
+    bool BeginComponent(std::string_view name, unsigned objectIndex, int value) const;
     std::array<float, 4> UpdateBackground(float elapsedSeconds) const;
     void UpdateCamera(Camera2D& camera, float elapsedSeconds) const { m_camera(&camera, elapsedSeconds); }
     float MoveHorizontal(float current, float direction, float deltaSeconds) const { return m_move(current, direction, deltaSeconds); }

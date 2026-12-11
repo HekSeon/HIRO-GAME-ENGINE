@@ -83,6 +83,11 @@ Press **F6** to run the saved project in a separate window with the latest gamep
 
 Open `SamplePlatformer/Sample.hiro` from the editor and press **Play**, or pass it to `HIROEngine.exe --project`. Use **A/D** or **Left/Right** to move, **Space**, **W** or **Up** to jump, and **R** to restart. Jump across the three platforms to reach the goal. The project and its local `Assets` folder are together at the repository root.
 Open `SamplePlatformer/MixedPlatformer.hiro` to see C++ Player movement and the C# Goal behavior in the same scene. Both variants share the same Assets folder.
+The mixed sample uses the Amber Grove pixel-art theme. Its stone platforms follow the scene's collision geometry, and the same theme appears in Play and the standalone game.
+The flag marks the checkpoint. Land there to activate it and respawn there after falling. Select a solid platform and use **Add Component → Set Checkpoint** to move it. Save to keep the assignment, or press **R** during Play to restart the course from the beginning.
+Create a C++ or C# script in the project's top-level Assets folder, select the script in Assets, and choose **Add Component → Attach** on a selected scene object. Play and standalone runs call each attached script's BeginPlay hook with its zero-based scene object index. C++ scripts use `HIRO_BEGIN_PLAY_COMPONENT(Name)` from `Hiro/Component.h`. C# scripts define a public static `BeginPlay(uint objectIndex)` on `Hiro.Components.Name`. The filename stem and component name must match.
+You can also drag the script onto an object in Scene or the viewport, or drop it into the selected object's Inspector.
+Select a component in the Inspector, enter an integer, and click **Apply** or press **Enter**. To receive that value, use `HIRO_BEGIN_PLAY_COMPONENT_WITH_VALUE(Name)` in C++ or `BeginPlay(uint objectIndex, int value)` in C#.
 
 While stopped, drag **Player.cs** or **Player.cpp** from Assets onto the Player row in Scene or into its Inspector. The Inspector shows the assigned script, speed and jump height as percentages, and separate move-left, move-right and jump bindings. Enter letters, digits, arrow names, Space, or **Auto** for the default keys. **R** is reserved for restart. Save the project to keep the assignment and values. The bundled scripts are compiled when Hiro builds. A build with C# disabled uses the native controller.
 

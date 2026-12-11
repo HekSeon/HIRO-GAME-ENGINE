@@ -10,6 +10,18 @@
 
 namespace Hiro
 {
+bool IsComponentScript(std::string_view file)
+{
+    const auto extension = file.rfind('.');
+    if (extension == file.npos || file.size() > 68 ||
+        (file.substr(extension) != ".cpp" && file.substr(extension) != ".cs"))
+        return false;
+    const auto name = file.substr(0, extension);
+    const auto letter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; };
+    return !name.empty() && letter(name.front()) && std::ranges::all_of(name,
+        [&](char c) { return letter(c) || (c >= '0' && c <= '9'); });
+}
+
 bool IsValidMeshName(const std::wstring& name)
 {
     return name.size() <= MaxMeshNameLength && std::none_of(name.begin(), name.end(),
@@ -118,6 +130,37 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
         }
         else if (field == "movement=platformer")
             loaded.platformer = true;
+        else if (field == "art=amber_grove")
+            loaded.amberGrove = true;
+        else if (field.starts_with("component_script="))
+        {
+            const auto binding = field.substr(std::string_view("component_script=").size());
+            const auto comma = binding.find(',');
+            std::array<int, 1> index{};
+            if (comma == binding.npos || !ParseComponents(binding.substr(0, comma), index, 0,
+                static_cast<int>(MaxSceneMeshes - 1)))
+                return false;
+            const auto spec = binding.substr(comma + 1);
+            const auto separator = spec.find(',');
+            const auto fileName = spec.substr(0, separator);
+            std::array<int, 1> value{};
+            if (separator != spec.npos && !ParseComponents(spec.substr(separator + 1), value,
+                -ComponentValueLimit, ComponentValueLimit))
+                return false;
+            auto& scripts = loaded.componentScripts[index[0]];
+            if (!IsComponentScript(fileName) || scripts.size() >= 16 ||
+                std::ranges::find(scripts, fileName, &ComponentScript::file) != scripts.end())
+                return false;
+            scripts.push_back({std::string(fileName), value[0]});
+        }
+        else if (field.starts_with("checkpoint_mesh="))
+        {
+            std::array<int, 1> index{};
+            if (!ParseComponents(field.substr(std::string_view("checkpoint_mesh=").size()),
+                index, 0, static_cast<int>(MaxSceneMeshes - 1)))
+                return false;
+            loaded.checkpointMesh = index[0];
+        }
         else if (field == "player_script=Assets/Player.cs")
             loaded.managedPlayer = true;
         else if (field == "player_script=none")
@@ -227,6 +270,9 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     if (!file.eof() || file.bad() || loaded.playerMesh > loaded.extraMeshes.size() ||
         (static_cast<std::uint64_t>(loaded.obstacleMask) >> (loaded.extraMeshes.size() + 1)) != 0)
         return false;
+    for (size_t index = loaded.extraMeshes.size() + 1; index < loaded.componentScripts.size(); ++index)
+        if (!loaded.componentScripts[index].empty())
+            return false;
     if (loaded.goalMesh >= 0)
     {
         const auto goal = static_cast<size_t>(loaded.goalMesh);
@@ -236,6 +282,11 @@ bool LoadProject(const std::filesystem::path& path, ProjectSettings& settings)
     }
 
     // Colors are optional and follow draw order, including the original triangle.
+    if (loaded.checkpointMesh >= 0 && (!loaded.platformer ||
+        static_cast<size_t>(loaded.checkpointMesh) > loaded.extraMeshes.size() ||
+        static_cast<size_t>(loaded.checkpointMesh) == loaded.playerMesh ||
+        !(loaded.obstacleMask & (std::uint32_t{1} << loaded.checkpointMesh))))
+        return false;
     if (!tintList.empty())
     {
         std::string_view remaining(tintList);
@@ -298,6 +349,13 @@ bool SaveProject(const std::filesystem::path& path, const ProjectSettings& setti
          << ',' << settings.camera.zoomPercent << '\n';
     if (settings.platformer)
         file << "movement=platformer\n";
+    if (settings.amberGrove)
+        file << "art=amber_grove\n";
+    if (settings.checkpointMesh >= 0)
+        file << "checkpoint_mesh=" << settings.checkpointMesh << '\n';
+    for (size_t index = 0; index < settings.componentScripts.size(); ++index)
+        for (const auto& script : settings.componentScripts[index])
+            file << "component_script=" << index << ',' << script.file << ',' << script.value << '\n';
     if (settings.playerScriptRemoved)
         file << "player_script=none\n";
     else if (settings.managedPlayer)

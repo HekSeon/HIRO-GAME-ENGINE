@@ -11,6 +11,33 @@ internal static unsafe class GameplayReload
 {
     private static AssemblyLoadContext? current;
 
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static int BeginComponent(char* name, uint objectIndex, int value)
+    {
+        try
+        {
+            var type = typeof(GameplayReload).Assembly.GetType($"Hiro.Components.{new string(name)}");
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.Static;
+            var method = type?.GetMethod("BeginPlay", flags, binder: null,
+                types: new[] { typeof(uint), typeof(int) }, modifiers: null);
+            if (method?.ReturnType == typeof(void))
+            {
+                method.Invoke(null, new object[] { objectIndex, value });
+                return 1;
+            }
+            method = type?.GetMethod("BeginPlay", flags, binder: null, types: new[] { typeof(uint) }, modifiers: null);
+            if (method is null || method.ReturnType != typeof(void))
+                return 0;
+            method.Invoke(null, new object[] { objectIndex });
+            return 1;
+        }
+        catch (Exception error)
+        {
+            Log.Error($"Component BeginPlay failed: {error.GetBaseException().Message}");
+            return 0;
+        }
+    }
+
     // This bootstrap runs in the original assembly. Each gameplay generation has its own context.
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static int Load(char* path, IntPtr logger, IntPtr* functions)
@@ -28,7 +55,8 @@ internal static unsafe class GameplayReload
                 Bind(assembly, "Hiro.Game.BackgroundScript", "MoveVertical"),
                 Bind(assembly, "Hiro.Game.BackgroundScript", "UpdateCameraFromNative"),
                 Bind(assembly, "Hiro.SamplePlatformer.Player", "UpdateFromNative"),
-                Bind(assembly, "Hiro.SamplePlatformer.Goal", "OnReachedFromNative")
+                Bind(assembly, "Hiro.SamplePlatformer.Goal", "OnReachedFromNative"),
+                Bind(assembly, "Hiro.Engine.GameplayReload", "BeginComponent")
             };
             bindLog(logger);
             entries.CopyTo(new Span<IntPtr>(functions, entries.Length));

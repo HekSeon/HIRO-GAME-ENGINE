@@ -204,7 +204,7 @@ bool D3D12Renderer::Render(const SceneFrame& frame)
     for (const auto& mesh : frame.meshes)
     {
         const float properties[8]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation,
-            mesh.tint[0], mesh.tint[1], mesh.tint[2], 0.0f};
+            mesh.tint[0], mesh.tint[1], mesh.tint[2], mesh.verticalAspect};
         m_commands->SetGraphicsRoot32BitConstants(0, 8, properties, 0);
         const auto range = GetMeshRange(mesh.shape);
         m_commands->DrawInstanced(range.count, 1, range.first, 0);

@@ -3,6 +3,23 @@
 
 namespace Hiro
 {
+bool NativePlayerModule::BeginComponent(std::string_view name, unsigned objectIndex, int value) const
+{
+    using ValueCallback = void(__cdecl*)(unsigned, int, void (__cdecl*)(const char*));
+    const auto valueSymbol = std::format("HiroBeginPlayWithValue_{}", name);
+    if (const auto callback = reinterpret_cast<ValueCallback>(GetProcAddress(m_module, valueSymbol.c_str())))
+    {
+        callback(objectIndex, value, LogInfo);
+        return true;
+    }
+    using Callback = void(__cdecl*)(unsigned, void (__cdecl*)(const char*));
+    const auto symbol = std::format("HiroBeginPlay_{}", name);
+    const auto callback = reinterpret_cast<Callback>(GetProcAddress(m_module, symbol.c_str()));
+    if (!callback)
+        return false;
+    callback(objectIndex, LogInfo);
+    return true;
+}
 NativePlayerModule::~NativePlayerModule()
 {
     if (m_module)

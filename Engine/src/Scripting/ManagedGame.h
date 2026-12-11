@@ -11,6 +11,10 @@ public:
     bool Initialize();
     bool Reload(const std::filesystem::path& assembly);
     void OnGoalReached() const { m_onGoalReached(); }
+    bool BeginComponent(const wchar_t* name, unsigned objectIndex, int value) const
+    {
+        return m_beginComponent(name, objectIndex, value) != 0;
+    }
     Hiro::SamplePlatformer::PlayerStep UpdatePlayer(float horizontal, float jumpSpeed, float deltaSeconds,
         float speedMultiplier, float verticalSpeed) const
     {
@@ -44,4 +48,6 @@ private:
     PlayerFunction m_updatePlayer = nullptr;
     using GoalFunction = void(__cdecl*)();
     GoalFunction m_onGoalReached = nullptr;
+    using ComponentFunction = int(__cdecl*)(const wchar_t*, unsigned, int);
+    ComponentFunction m_beginComponent = nullptr;
 };

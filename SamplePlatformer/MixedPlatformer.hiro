@@ -1,6 +1,7 @@
 hiro=1
 renderer=dx12
 movement=platformer
+art=amber_grove
 goal_script=Assets/Goal.cs
 background_tint=45,70,100
 mesh_position=-46,-21
@@ -18,3 +19,6 @@ mesh_name=4,Goal
 player_mesh=0
 obstacle_mask=14
 goal_mesh=4
+checkpoint_mesh=2
+component_script=0,GrovePlayer.cpp,7
+component_script=2,GroveCheckpoint.cs,12

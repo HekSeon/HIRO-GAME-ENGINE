@@ -121,7 +121,7 @@ bool D3D11Renderer::Render(const SceneFrame& frame)
     for (const auto& mesh : frame.meshes)
     {
         const float properties[8]{mesh.meshPosition[0], mesh.meshPosition[1], mesh.meshScale, mesh.meshRotation,
-            mesh.tint[0], mesh.tint[1], mesh.tint[2], 0.0f};
+            mesh.tint[0], mesh.tint[1], mesh.tint[2], mesh.verticalAspect};
         context->UpdateSubresource(transform, 0, nullptr, properties, 0, 0);
         const auto range = GetMeshRange(mesh.shape);
         context->Draw(range.count, range.first);
